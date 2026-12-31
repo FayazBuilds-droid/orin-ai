@@ -537,6 +537,7 @@
   }
 
   function setStatus(mode, text) {
+    if (!statusDot || !statusText) return;
     statusDot.className = "dot" + (mode === "busy" ? " busy" : mode === "warn" ? " warn" : "");
     statusText.textContent = text;
   }
