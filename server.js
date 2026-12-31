@@ -74,7 +74,7 @@ function getKeyForProvider(provider) {
 
 function getDefaultModel(provider) {
   if (provider === "gemini") {
-    return (process.env.MODEL || "gemini-3.6-flash").trim();
+    return (process.env.MODEL || "gemini-3.1-flash-lite").trim();
   }
   return (process.env.GROQ_MODEL || "openai/gpt-oss-120b").trim();
 }
@@ -408,7 +408,6 @@ app.post("/api/chat", async (req, res) => {
           messages,
           systemPrompt,
           temperature: 0.7,
-          thinkingLevel: p === "gemini" ? "low" : "",
           signal: ctrl.signal,
         });
         break;

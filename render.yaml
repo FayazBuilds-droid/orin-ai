@@ -9,7 +9,7 @@ services:
       - key: PROVIDER
         value: groq
       - key: MODEL
-        value: gemini-3.6-flash
+        value: gemini-3.1-flash-lite
       - key: GROQ_MODEL
         value: openai/gpt-oss-120b
       - key: GEMINI_API_KEY
