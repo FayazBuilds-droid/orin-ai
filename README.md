@@ -1,4 +1,4 @@
-# Maryam AI
+# Orin AI
 
 A complete, ChatGPT-style AI chatbot with a 3D glassmorphic interface powered by Express, Three.js, and **Google Gemini** (or optional **Groq**).
 
@@ -34,11 +34,11 @@ A complete, ChatGPT-style AI chatbot with a 3D glassmorphic interface powered by
 ## Enabling Google Sign-In / Sign-Up (Free, ~2 minutes)
 Email & Password sign-up works immediately. To turn on **Continue with Google**:
 1. Open [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials) and create/select a project.
-2. Configure the **OAuth consent screen** (External → add app name "Maryam AI" → your email).
+2. Configure the **OAuth consent screen** (External → add app name "Orin AI" → your email).
 3. Click **Create Credentials → OAuth client ID → Web application**.
    - Under **Authorized JavaScript origins**, add:
      - `http://localhost:3000` (for local testing)
-     - Your deployed HTTPS URL (e.g. `https://maryam-ai.onrender.com`) when sharing with friends & family
+     - Your deployed HTTPS URL (e.g. `https://orin-ai.onrender.com`) when sharing with friends & family
 4. Copy the generated **Client ID** (ends with `.apps.googleusercontent.com`) into `.env`:
    ```env
    GOOGLE_CLIENT_ID=your_client_id.apps.googleusercontent.com

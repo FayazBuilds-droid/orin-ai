@@ -70,7 +70,7 @@ function getDefaultModel(provider) {
 }
 
 const DEFAULT_SYSTEM =
-  "Your name is Maryam. You are a smart, friendly, and helpful AI assistant. " +
+  "Your name is Orin. You are a smart, friendly, and helpful AI assistant. " +
   "Reply naturally in the same language the user writes in (English, Malayalam, Manglish, etc.) unless asked otherwise. " +
   "Keep answers clear, well-structured with clean Markdown, and use fenced code blocks with language tags for code.";
 
@@ -345,7 +345,7 @@ app.put("/api/chats", auth.requireAuth, (req, res) => {
 app.post("/api/chat", async (req, res) => {
   const user = auth.getUserFromRequest(req);
   if (!user) {
-    return res.status(401).json({ error: "Please sign in to chat with Maryam." });
+    return res.status(401).json({ error: "Please sign in to chat with Orin." });
   }
 
   res.set({
@@ -470,7 +470,7 @@ app.listen(PORT, () => {
   const provider = resolveDefaultProvider();
   const model = getDefaultModel(provider);
   const avail = getAvailableProviders();
-  console.log(`\n✨ Maryam AI running at http://localhost:${PORT}`);
+  console.log(`\n✨ Orin AI running at http://localhost:${PORT}`);
   console.log(`   Active provider: ${provider} (${model})`);
   if (avail.length === 0) {
     console.log("   ⚠️  No API key configured yet. Add GEMINI_API_KEY or GROQ_API_KEY to .env");

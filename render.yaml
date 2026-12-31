@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: maryam-ai
+    name: orin-ai
     runtime: node
     plan: free
     buildCommand: npm install

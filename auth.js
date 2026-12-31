@@ -6,7 +6,7 @@ const DATA_DIR = path.join(__dirname, "data");
 const CHATS_DIR = path.join(DATA_DIR, "chats");
 const USERS_FILE = path.join(DATA_DIR, "users.json");
 const SECRET_FILE = path.join(DATA_DIR, ".session_secret");
-const COOKIE_NAME = "maryam_session";
+const COOKIE_NAME = "orin_session";
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 
 function ensureDirs() {

@@ -11,5 +11,5 @@
     </linearGradient>
   </defs>
   <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="url(#gold)" stroke-width="2.5"/>
-  <text x="32" y="43" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="800" font-size="33" fill="url(#gold)">M</text>
+  <text x="32" y="43" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="800" font-size="33" fill="url(#gold)">O</text>
 </svg>

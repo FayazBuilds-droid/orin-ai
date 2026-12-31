@@ -77,9 +77,9 @@
     { icon: "🗣️", title: "Chat in Manglish", desc: "Ask in Malayalam, Manglish, or English", prompt: "Enikku oru study timetable plan cheyyan help cheyyamo? Daily 3 hours available aanu." },
   ];
 
-  const STORE_CHATS = "maryam_chats_v2";
-  const STORE_ACTIVE = "maryam_active";
-  const STORE_SETTINGS = "maryam_settings";
+  const STORE_CHATS = "orin_chats_v2";
+  const STORE_ACTIVE = "orin_active";
+  const STORE_SETTINGS = "orin_settings";
 
   let serverConfig = {
     defaultProvider: "gemini",
@@ -240,8 +240,8 @@
     authPassword.autocomplete = isSignup ? "new-password" : "current-password";
     authSubmitBtn.textContent = isSignup ? "Create account" : "Sign in";
     authSubtitle.textContent = isSignup
-      ? "Create your private account to chat with Maryam"
-      : "Sign in to access your private Maryam AI chats";
+      ? "Create your private account to chat with Orin"
+      : "Sign in to access your private Orin AI chats";
     if (googleFallbackText) {
       googleFallbackText.textContent = isSignup ? "Sign up with Google" : "Continue with Google";
     }
@@ -604,7 +604,7 @@
       if (serverConfig.user) {
         await onAuthenticated(serverConfig.user);
       } else {
-        // Show the Welcome to Maryam AI intro first — ask for sign-up when sending a message!
+        // Show the Welcome to Orin AI intro first — ask for sign-up when sending a message!
         currentUser = null;
         renderUserCard();
         authOverlay.hidden = true;
@@ -919,7 +919,7 @@
 
     const avatar = document.createElement("div");
     avatar.className = "avatar " + (m.role === "assistant" ? "ai" : "me");
-    avatar.textContent = m.role === "assistant" ? "M" : "Y";
+    avatar.textContent = m.role === "assistant" ? "O" : "Y";
 
     const wrap = document.createElement("div");
     wrap.className = "msg-wrap";
@@ -1068,8 +1068,8 @@
         `<p>This chat won't be saved to your history or appear in the sidebar.</p>`;
     } else {
       hero.innerHTML =
-        `<div class="hero-orb">M</div>` +
-        `<h2>Welcome to Maryam AI</h2>` +
+        `<div class="hero-orb">O</div>` +
+        `<h2>Welcome to Orin AI</h2>` +
         `<p>Your smart, friendly AI assistant — ask anything in English, Malayalam, or Manglish.</p>`;
     }
     const grid = document.createElement("div");
@@ -1159,7 +1159,7 @@
       showAuthScreen(
         "",
         "signup",
-        "Sign up with Google or email to get Maryam's reply — your question is ready!"
+        "Sign up with Google or email to get Orin's reply — your question is ready!"
       );
       return;
     }
@@ -1213,7 +1213,7 @@
     row.className = "msg-row assistant";
     const avatar = document.createElement("div");
     avatar.className = "avatar ai";
-    avatar.textContent = "M";
+    avatar.textContent = "O";
     const wrap = document.createElement("div");
     wrap.className = "msg-wrap";
     const bubble = document.createElement("div");
@@ -1268,7 +1268,7 @@
 
       if (r.status === 401) {
         row.remove();
-        showAuthScreen("Please sign in to chat with Maryam.");
+        showAuthScreen("Please sign in to chat with Orin.");
         return;
       }
       if (!r.ok) {
@@ -1316,7 +1316,7 @@
       if (buf.trim()) handleEvent(buf);
     } catch (e) {
       if (e.name !== "AbortError") {
-        errMsg = e.message || "Could not reach the server. Is Maryam running?";
+        errMsg = e.message || "Could not reach the server. Is Orin running?";
       }
     } finally {
       ctrl = null;
@@ -1562,14 +1562,14 @@
       toast("Nothing to export in this chat yet.");
       return;
     }
-    const slug = (c.title || "maryam-chat").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "maryam-chat";
+    const slug = (c.title || "orin-chat").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "orin-chat";
     if (format === "json") {
       downloadFile(`${slug}.json`, JSON.stringify(c, null, 2), "application/json");
       toast("Downloaded JSON");
     } else {
-      const md = `# ${c.title || "Maryam Chat"}\n\n` +
+      const md = `# ${c.title || "Orin Chat"}\n\n` +
         c.messages
-          .map((m) => `### ${m.role === "user" ? "You" : "Maryam"}\n\n${m.content || ""}\n`)
+          .map((m) => `### ${m.role === "user" ? "You" : "Orin"}\n\n${m.content || ""}\n`)
           .join("\n---\n\n");
       if (format === "copy") {
         navigator.clipboard.writeText(md).then(() => toast("Full chat copied")).catch(() => toast("Copy failed"));

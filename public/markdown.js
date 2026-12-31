@@ -1,4 +1,4 @@
-// Lightweight, XSS-safe Markdown renderer for Maryam AI
+// Lightweight, XSS-safe Markdown renderer for Orin AI
 (() => {
   const escHtml = (s) =>
     String(s)
