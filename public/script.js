@@ -59,7 +59,14 @@
   const settingsModal = $("#settingsModal");
   const modeSwitch = $("#modeSwitch");
   const themeSwatches = $("#themeSwatches");
+  const nicknameInput = $("#nicknameInput");
+  const langSelect = $("#langSelect");
+  const styleSelect = $("#styleSelect");
+  const personalInstrInput = $("#personalInstrInput");
+  const clearPersonalInstrBtn = $("#clearPersonalInstrBtn");
   const bgMotionToggle = $("#bgMotionToggle");
+  const enterToSendToggle = $("#enterToSendToggle");
+  const autoSpeakToggle = $("#autoSpeakToggle");
 
   const STARTERS = [
     { icon: "💡", title: "Explain simply", desc: "Break down a tough topic with analogies", prompt: "Explain how async/await works in JavaScript with a simple real-life analogy and a short example." },
@@ -108,6 +115,12 @@
       theme: "gold",
       mode: "dark",
       bgMotion: true,
+      enterToSend: true,
+      autoSpeak: false,
+      nickname: "",
+      language: "auto",
+      style: "balanced",
+      instructions: "",
     };
     try {
       const saved = JSON.parse(localStorage.getItem(STORE_SETTINGS) || "{}");
@@ -116,6 +129,12 @@
         theme,
         mode: saved.mode === "light" ? "light" : "dark",
         bgMotion: saved.bgMotion !== false,
+        enterToSend: saved.enterToSend !== false,
+        autoSpeak: !!saved.autoSpeak,
+        nickname: typeof saved.nickname === "string" ? saved.nickname : "",
+        language: typeof saved.language === "string" ? saved.language : "auto",
+        style: typeof saved.style === "string" ? saved.style : "balanced",
+        instructions: typeof saved.instructions === "string" ? saved.instructions : "",
       };
     } catch {
       return defaults;
@@ -1239,6 +1258,12 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: payloadMessages,
+          customInstructions: {
+            nickname: settings.nickname || "",
+            language: settings.language || "auto",
+            style: settings.style || "balanced",
+            instructions: settings.instructions || "",
+          },
         }),
         signal: ctrl.signal,
       });
@@ -1319,6 +1344,14 @@
     saveChats();
     renderList();
     renderChat();
+
+    if (full && settings.autoSpeak && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const clean = full.replace(/```[\s\S]*?```/g, " code block omitted ").replace(/[#*_`~>]/g, "");
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(clean));
+      } catch {}
+    }
   }
 
   // ---------- Attachments ----------
@@ -1559,7 +1592,13 @@
 
   // ---------- Settings Modal ----------
   function openSettings() {
+    nicknameInput.value = settings.nickname || "";
+    langSelect.value = settings.language || "auto";
+    styleSelect.value = settings.style || "balanced";
+    personalInstrInput.value = settings.instructions || "";
     bgMotionToggle.checked = settings.bgMotion !== false;
+    enterToSendToggle.checked = settings.enterToSend !== false;
+    autoSpeakToggle.checked = !!settings.autoSpeak;
     const curMode = settings.mode === "light" ? "light" : "dark";
     modeSwitch.querySelectorAll(".mode-btn").forEach((mb) => {
       mb.classList.toggle("active", mb.dataset.mode === curMode);
@@ -1573,6 +1612,11 @@
   function closeSettings() {
     settingsModal.hidden = true;
   }
+
+  clearPersonalInstrBtn.onclick = () => {
+    personalInstrInput.value = "";
+    personalInstrInput.focus();
+  };
 
   modeSwitch.addEventListener("click", (e) => {
     const mb = e.target.closest(".mode-btn");
@@ -1594,7 +1638,13 @@
     const selectedTheme = themeSwatches.querySelector(".swatch.active")?.dataset.theme || "gold";
     settings.mode = selectedMode;
     settings.theme = selectedTheme;
+    settings.nickname = nicknameInput.value.trim().slice(0, 60);
+    settings.language = langSelect.value;
+    settings.style = styleSelect.value;
+    settings.instructions = personalInstrInput.value.trim().slice(0, 2000);
     settings.bgMotion = bgMotionToggle.checked;
+    settings.enterToSend = enterToSendToggle.checked;
+    settings.autoSpeak = autoSpeakToggle.checked;
     saveSettings();
     applyAppearance();
     closeSettings();
@@ -1678,7 +1728,10 @@
 
   inputEl.addEventListener("input", autoResize);
   inputEl.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && settings.enterToSend !== false) {
+      e.preventDefault();
+      if (!ctrl) send();
+    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       if (!ctrl) send();
     }

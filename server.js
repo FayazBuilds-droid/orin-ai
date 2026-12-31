@@ -84,6 +84,44 @@ const DEFAULT_SYSTEM =
   "Reply naturally in the same language the user writes in (English, Malayalam, Manglish, etc.) unless asked otherwise. " +
   "Keep answers clear, well-structured with clean Markdown, and use fenced code blocks with language tags for code.";
 
+function buildSystemPrompt(prefs) {
+  let prompt = DEFAULT_SYSTEM;
+  if (!prefs || typeof prefs !== "object") return prompt;
+  const extras = [];
+
+  const nickname = typeof prefs.nickname === "string" ? prefs.nickname.trim().slice(0, 60) : "";
+  if (nickname) {
+    extras.push(`The user prefers to be called "${nickname}". Address them naturally by this name when appropriate.`);
+  }
+
+  const langMap = {
+    english: "Always reply in clear, natural English.",
+    malayalam: "Always reply in natural Malayalam (Malayalam script).",
+    manglish: "Always reply in natural Manglish (Malayalam written in English letters).",
+  };
+  const langKey = typeof prefs.language === "string" ? prefs.language.trim().toLowerCase() : "";
+  if (langMap[langKey]) extras.push(langMap[langKey]);
+
+  const styleMap = {
+    concise: "Keep answers brief, direct, and concise.",
+    detailed: "Provide thorough, detailed explanations with helpful examples.",
+    casual: "Use a warm, friendly, and conversational tone.",
+    professional: "Use a polished, clear, and professional tone.",
+  };
+  const styleKey = typeof prefs.style === "string" ? prefs.style.trim().toLowerCase() : "";
+  if (styleMap[styleKey]) extras.push(styleMap[styleKey]);
+
+  const notes = typeof prefs.instructions === "string" ? prefs.instructions.trim().slice(0, 2000) : "";
+  if (notes) {
+    extras.push(`User's personal instructions (follow these unless unsafe):\n${notes}`);
+  }
+
+  if (extras.length) {
+    prompt += "\n\n" + extras.join("\n");
+  }
+  return prompt;
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Normalize messages so roles are strictly valid and alternating for Gemini
@@ -391,7 +429,7 @@ app.post("/api/chat", async (req, res) => {
       order.push(...available);
     }
 
-    const systemPrompt = DEFAULT_SYSTEM;
+    const systemPrompt = buildSystemPrompt(req.body?.customInstructions);
 
     let r = null;
     let activeProvider = order[0];

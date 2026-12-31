@@ -172,8 +172,9 @@
         <button id="closeSettingsBtn" class="icon-btn" aria-label="Close settings">×</button>
       </div>
       <div class="modal-body">
+        <div class="settings-section-label">Appearance</div>
         <div class="field">
-          <label>Appearance</label>
+          <label>Color mode</label>
           <div class="mode-switch" id="modeSwitch" role="group" aria-label="Color mode">
             <button type="button" class="mode-btn active" data-mode="dark">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -196,10 +197,59 @@
           </div>
         </div>
 
+        <div class="settings-divider"></div>
+        <div class="settings-section-label">Personalization</div>
+
+        <div class="field">
+          <label for="nicknameInput">What should Orin call you?</label>
+          <input id="nicknameInput" type="text" maxlength="60" placeholder="Your nickname (optional)" />
+        </div>
+
+        <div class="field-grid-2">
+          <div class="field">
+            <label for="langSelect">Language</label>
+            <select id="langSelect">
+              <option value="auto">Auto-detect</option>
+              <option value="english">English</option>
+              <option value="malayalam">Malayalam</option>
+              <option value="manglish">Manglish</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="styleSelect">Response Style</label>
+            <select id="styleSelect">
+              <option value="balanced">Balanced</option>
+              <option value="concise">Concise</option>
+              <option value="detailed">Detailed</option>
+              <option value="casual">Friendly & casual</option>
+              <option value="professional">Professional</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-row">
+            <label for="personalInstrInput">Personal Instructions</label>
+            <button id="clearPersonalInstrBtn" type="button" class="link-btn">Clear</button>
+          </div>
+          <textarea id="personalInstrInput" rows="3" maxlength="2000" placeholder="Tell Orin about you, your interests, or how you'd like replies formatted..."></textarea>
+        </div>
+
+        <div class="settings-divider"></div>
+        <div class="settings-section-label">Chat Preferences</div>
+
         <div class="toggles">
           <label class="toggle">
             <input type="checkbox" id="bgMotionToggle" checked />
             <span>3D background animation</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="enterToSendToggle" checked />
+            <span>Press Enter to send messages</span>
+          </label>
+          <label class="toggle">
+            <input type="checkbox" id="autoSpeakToggle" />
+            <span>Auto-read replies aloud</span>
           </label>
         </div>
       </div>

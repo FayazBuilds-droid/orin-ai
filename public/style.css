@@ -1507,6 +1507,25 @@ tr:last-child td {
   text-decoration: underline;
 }
 
+.settings-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--b);
+  margin-bottom: -6px;
+}
+.settings-divider {
+  height: 1px;
+  background: var(--border-soft);
+  margin: 2px 0;
+}
+.field-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
 .mode-switch {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1979,35 +1998,6 @@ tr:last-child td {
   .new-chat-btn kbd { display: none; }
   .incog-pill span { display: none; }
   .incog-pill { padding: 7px 9px; }
-  .mode-switch {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.mode-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 11px;
-  border: 1px solid var(--border);
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-.mode-btn:hover {
-  background: var(--panel-hover);
-}
-.mode-btn.active {
-  background: linear-gradient(135deg, var(--a-2), var(--a));
-  color: var(--btn-text);
-  border-color: var(--a);
-}
-
-.theme-swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .field-grid-2 { grid-template-columns: 1fr; }
+  .theme-swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
