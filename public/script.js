@@ -22,6 +22,7 @@
   const configBannerText = $("#configBannerText");
   const scrollBtn = $("#scrollBtn");
   const attachBtn = $("#attachBtn");
+  const imageBtn = $("#imageBtn");
   const fileInput = $("#fileInput");
   const attachStrip = $("#attachStrip");
   const micBtn = $("#micBtn");
@@ -78,12 +79,12 @@
   const enterToSendToggle = $("#enterToSendToggle");
   const autoSpeakToggle = $("#autoSpeakToggle");
 
-  const STARTERS = [
-    { icon: "💡", title: "Explain simply", desc: "Break down complex topics clearly", prompt: "Explain how async/await works in JavaScript with a clear analogy and a short example." },
-    { icon: "🛠️", title: "Write & debug code", desc: "Build features or fix tricky errors", prompt: "Write a clean responsive navbar in HTML and CSS with a mobile menu toggle." },
-    { icon: "✍️", title: "Draft & polish", desc: "Emails, summaries, resumes, or essays", prompt: "Help me write a concise, professional email applying for a junior developer role." },
-    { icon: "🧠", title: "Brainstorm ideas", desc: "Plan projects, goals, or creative concepts", prompt: "Give me 5 fresh, practical project ideas to build a standout web portfolio." },
-  ];
+    const STARTERS = [
+      { icon: "💡", title: "Explain simply", desc: "Break down complex topics clearly", prompt: "Explain how async/await works in JavaScript with a clear analogy and a short example." },
+      { icon: "🛠️", title: "Write & debug code", desc: "Build features or fix tricky errors", prompt: "Write a clean responsive navbar in HTML and CSS with a mobile menu toggle." },
+      { icon: "✍️", title: "Draft & polish", desc: "Emails, summaries, resumes, or essays", prompt: "Help me write a concise, professional email applying for a junior developer role." },
+      { icon: "🎨", title: "Create a photo", desc: "Generate AI images from your idea", prompt: "Create a photo of a futuristic black and gold sports car under neon rain at night" },
+    ];
 
   const STORE_CHATS = "orin_chats_v2";
   const STORE_ACTIVE = "orin_active";
@@ -105,6 +106,7 @@
   let chats = [];
   let activeId = localStorage.getItem(STORE_ACTIVE) || null;
   let isIncognito = false;
+  let imageMode = false;
   let incognitoChat = null;
   let openMenuChatId = null;
   let activeCtxMenu = null;
@@ -241,6 +243,7 @@
               size: a.size,
             }))
           : undefined,
+        generatedImage: m.imageRemoteUrl || (m.generatedImage && /^https:/.test(m.generatedImage) ? m.generatedImage : undefined),
       })),
     }));
   }
@@ -1064,6 +1067,26 @@
       content.className = "msg-content";
       if (m.error) {
         content.textContent = `⚠️ ${m.content}`;
+      } else if (m.generatedImage) {
+        const card = document.createElement("div");
+        card.className = "gen-img-card";
+        const img = document.createElement("img");
+        img.src = m.generatedImage;
+        img.alt = m.content || "Generated image";
+        img.loading = "lazy";
+        img.onclick = () => window.open(m.generatedImage, "_blank", "noopener");
+        const acts = document.createElement("div");
+        acts.className = "gen-img-actions";
+        const dl = document.createElement("a");
+        dl.className = "gen-img-dl";
+        dl.href = m.generatedImage;
+        dl.download = `orin-ai-${Date.now()}.jpg`;
+        dl.target = "_blank";
+        dl.rel = "noopener";
+        dl.textContent = "↓ Download";
+        acts.appendChild(dl);
+        card.append(img, acts);
+        content.appendChild(card);
       } else {
         content.innerHTML = window.renderMarkdown(m.content || "");
       }
@@ -1088,7 +1111,7 @@
     });
     meta.appendChild(copyBtn);
 
-    if (m.role === "assistant" && !m.error && m.content) {
+    if (m.role === "assistant" && !m.error && m.content && !m.generatedImage) {
       const sb = makeActBtn("🔊 Listen", (btn) => toggleSpeak(m.content, btn));
       sb.classList.add("speak-btn");
       meta.appendChild(sb);
@@ -1207,6 +1230,80 @@
     return "New chat";
   }
 
+  function setImageMode(on) {
+    imageMode = !!on;
+    if (imageBtn) {
+      imageBtn.classList.toggle("active", imageMode);
+      imageBtn.setAttribute("aria-pressed", imageMode ? "true" : "false");
+    }
+    inputEl.placeholder = imageMode ? "Describe the photo you want to create…" : "Message Orin...";
+    if (imageMode) inputEl.focus();
+  }
+
+  function looksLikeImageRequest(text) {
+    const t = String(text || "").trim().toLowerCase();
+    return (
+      /^(create|generate|make|draw|paint|design|render)\s+(a|an|me\s+a|me\s+an|some)?\s*(photo|image|pic|picture|wallpaper|logo|illustration|art|artwork|portrait|poster|icon|drawing|sketch)\b/.test(t) ||
+      /\b(photo|image|pic|picture|chithram)\s+(undakku|undaakku|create|generate|make|thaa|tharu|varakku)\b/.test(t) ||
+      /^(draw|paint|generate image|create image|create photo)\b/.test(t)
+    );
+  }
+
+  async function generateImageInChat(c, promptText) {
+    const row = document.createElement("div");
+    row.className = "msg-row assistant";
+    const avatar = document.createElement("div");
+    avatar.className = "avatar ai";
+    avatar.innerHTML = `<img src="orin-logo.jpg" alt="Orin" />`;
+    const wrap = document.createElement("div");
+    wrap.className = "msg-wrap";
+    const bubble = document.createElement("div");
+    bubble.className = "msg assistant";
+    bubble.innerHTML = `<div class="gen-img-loading"><span>✨</span><span>Creating your photo…</span></div>`;
+    wrap.appendChild(bubble);
+    row.append(avatar, wrap);
+    chatEl.appendChild(row);
+    scrollToBottom(true);
+
+    ctrl = new AbortController();
+    setBusy(true);
+    try {
+      const r = await fetch("/api/image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: promptText }),
+        signal: ctrl.signal,
+      });
+      if (r.status === 401) {
+        row.remove();
+        showAuthScreen("Please sign in to create photos with Orin.");
+        return;
+      }
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || (!data.dataUrl && !data.imageUrl)) {
+        throw new Error(data.error || "Could not create photo right now.");
+      }
+      c.messages.push({
+        role: "assistant",
+        content: promptText,
+        generatedImage: data.dataUrl || data.imageUrl,
+        imageRemoteUrl: data.imageUrl,
+        ts: Date.now(),
+      });
+    } catch (e) {
+      if (e?.name !== "AbortError") {
+        c.messages.push({ role: "assistant", content: e.message || "Could not create photo.", error: true, ts: Date.now() });
+      }
+    } finally {
+      ctrl = null;
+      setBusy(false);
+    }
+    c.updatedAt = Date.now();
+    saveChats();
+    renderList();
+    renderChat();
+  }
+
   async function send() {
     if (ctrl) {
       ctrl.abort();
@@ -1242,6 +1339,8 @@
       attachments: pendingAttachments.length ? [...pendingAttachments] : undefined,
     };
 
+    const wantsImage = imageMode || (pendingAttachments.length === 0 && looksLikeImageRequest(text));
+
     c.messages.push(userMsg);
     if (!isIncognito && c.messages.length === 1) {
       c.title = makeAutoTitle(text, userMsg.attachments);
@@ -1250,26 +1349,38 @@
 
     inputEl.value = "";
     pendingAttachments = [];
+    if (imageMode) setImageMode(false);
     renderAttachments();
     autoResize();
     saveChats();
     renderList();
     renderChat();
 
-    await streamAssistantReply(c);
+    if (wantsImage && text) {
+      await generateImageInChat(c, text);
+    } else {
+      await streamAssistantReply(c);
+    }
   }
 
   function regenerateLast() {
     if (ctrl) return;
     const c = activeChat();
     if (!c || !c.messages.length) return;
-    if (c.messages[c.messages.length - 1].role === "assistant") {
+    const last = c.messages[c.messages.length - 1];
+    const wasImage = last.role === "assistant" && !!last.generatedImage;
+    if (last.role === "assistant") {
       c.messages.pop();
     }
     if (!c.messages.length) return;
     saveChats();
     renderChat();
-    streamAssistantReply(c);
+    const lastUser = c.messages[c.messages.length - 1];
+    if (wasImage && lastUser?.content) {
+      generateImageInChat(c, lastUser.content);
+    } else {
+      streamAssistantReply(c);
+    }
   }
 
   async function streamAssistantReply(c) {
@@ -1510,6 +1621,7 @@
   }
 
   attachBtn.onclick = () => fileInput.click();
+  if (imageBtn) imageBtn.onclick = () => setImageMode(!imageMode);
   fileInput.onchange = () => {
     addFiles(fileInput.files);
     fileInput.value = "";

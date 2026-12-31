@@ -2179,6 +2179,73 @@ html[data-mode="light"] .voice-overlay {
   to { transform: rotate(360deg); }
 }
 
+.tool-btn.active {
+  background: linear-gradient(135deg, var(--a-2), var(--a));
+  color: var(--btn-text);
+  box-shadow: 0 0 14px var(--glow);
+}
+
+.gen-img-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 380px;
+  width: 100%;
+}
+.gen-img-card img {
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  cursor: zoom-in;
+  display: block;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.gen-img-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gen-img-dl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--b);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.gen-img-dl:hover {
+  background: var(--panel-hover);
+}
+.gen-img-loading {
+  width: min(320px, 78vw);
+  aspect-ratio: 1 / 1;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--b);
+  font-size: 13px;
+  font-weight: 600;
+  background: linear-gradient(120deg, rgba(212, 175, 55, 0.08) 25%, rgba(212, 175, 55, 0.2) 50%, rgba(212, 175, 55, 0.08) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
 /* ---------- Toast ---------- */
 .toast {
   position: fixed;

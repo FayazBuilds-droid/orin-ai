@@ -624,6 +624,74 @@ app.post("/api/tts", auth.requireAuth, async (req, res) => {
   }
 });
 
+// ---------- AI Image Generation ----------
+async function enhanceImagePrompt(rawPrompt) {
+  const clean = String(rawPrompt || "").trim().slice(0, 600);
+  if (!clean) return "";
+  if (isPlaceholderKey(GROQ_KEY)) return clean;
+  try {
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + GROQ_KEY },
+      body: JSON.stringify({
+        model: getDefaultModel("groq"),
+        temperature: 0.5,
+        max_tokens: 160,
+        messages: [
+          {
+            role: "system",
+            content:
+              "Convert the user's image request (which may be in any language including Malayalam or Manglish) into a single concise, vivid English image generation prompt. Output ONLY the English prompt with no quotes or explanation.",
+          },
+          { role: "user", content: clean },
+        ],
+      }),
+    });
+    if (r.ok) {
+      const j = await r.json().catch(() => ({}));
+      const enhanced = j.choices?.[0]?.message?.content?.trim();
+      if (enhanced) return enhanced.replace(/^["']|["']$/g, "").slice(0, 450);
+    }
+  } catch {}
+  return clean;
+}
+
+app.post("/api/image", auth.requireAuth, async (req, res) => {
+  try {
+    const rawPrompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+    if (!rawPrompt) return res.status(400).json({ error: "Please describe the image you want to create." });
+
+    const englishPrompt = await enhanceImagePrompt(rawPrompt);
+    const seed = Math.floor(Math.random() * 1000000);
+    const imageUrl =
+      `https://image.pollinations.ai/prompt/${encodeURIComponent(englishPrompt)}` +
+      `?width=768&height=768&nologo=true&seed=${seed}`;
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 35000);
+    try {
+      const imgRes = await fetch(imageUrl, {
+        signal: ctrl.signal,
+        headers: { "User-Agent": "Mozilla/5.0" },
+      });
+      if (!imgRes.ok) throw new Error("Image generator is busy right now. Please try again.");
+      const ctype = imgRes.headers.get("content-type") || "image/jpeg";
+      if (!ctype.startsWith("image/")) throw new Error("Could not generate image. Try a different description.");
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      const dataUrl = `data:${ctype};base64,${buf.toString("base64")}`;
+      return res.json({
+        imageUrl,
+        dataUrl,
+        prompt: rawPrompt,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (e) {
+    res.status(500).json({ error: e?.name === "AbortError" ? "Image generation timed out. Please try again." : e.message || "Could not create image." });
+  }
+});
+
 // Fallback for SPA routing
 app.get("*", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
