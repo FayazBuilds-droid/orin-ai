@@ -243,6 +243,48 @@
     }));
   }
 
+  function mergeChats(serverList, localList) {
+    const map = new Map();
+    const add = (c) => {
+      if (!c || !c.id) return;
+      const key = String(c.id);
+      const prev = map.get(key);
+      if (!prev) {
+        map.set(key, c);
+        return;
+      }
+      const prevTs = prev.updatedAt || prev.createdAt || 0;
+      const curTs = c.updatedAt || c.createdAt || 0;
+      const prevLen = (prev.messages || []).length;
+      const curLen = (c.messages || []).length;
+      // Keep the newer chat, or the one with more messages if timestamps tie
+      if (curTs > prevTs || (curTs === prevTs && curLen > prevLen)) {
+        map.set(key, c);
+      }
+    };
+    (Array.isArray(serverList) ? serverList : []).forEach(add);
+    (Array.isArray(localList) ? localList : []).forEach(add);
+    return Array.from(map.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+
+  function flushCloudSync() {
+    if (!currentUser || !chats.length) return;
+    saveUserLocalBackup(currentUser.id, chats);
+    try {
+      fetch("/api/chats", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chats: slimChats(chats) }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {}
+  }
+
+  window.addEventListener("beforeunload", flushCloudSync);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushCloudSync();
+  });
+
   function scheduleCloudSync() {
     if (!currentUser) return;
     clearTimeout(syncTimer);
@@ -339,43 +381,32 @@
     authPassword.value = "";
     renderUserCard();
 
-    // Load per-user chats from server, falling back to this user's local backup
-    // if the server restarted/redeployed (Render free tier resets container disk)
+    // Merge server chats with this user's local backup so old chats are NEVER lost
+    // even across Render restarts, tab switches, or closing the app quickly
     const backupChats = loadUserLocalBackup(user.id);
+    const legacyChats = backupChats.length === 0 ? loadChats() : [];
     try {
       const res = await fetch("/api/chats");
       if (res.ok) {
         const data = await res.json();
         const serverChats = Array.isArray(data.chats) ? data.chats : [];
-        if (serverChats.length > 0) {
-          chats = serverChats;
+        const merged = mergeChats(serverChats, mergeChats(backupChats, legacyChats));
+        chats = merged;
+        if (chats.length > 0) {
           saveUserLocalBackup(user.id, chats);
-        } else if (backupChats.length > 0) {
-          chats = backupChats;
-          await fetch("/api/chats", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ chats: slimChats(chats) }),
-          }).catch(() => {});
-        } else {
-          const localChats = loadChats();
-          if (localChats.length > 0) {
-            chats = localChats;
-            saveUserLocalBackup(user.id, chats);
+          if (merged.length > serverChats.length) {
             await fetch("/api/chats", {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ chats: slimChats(chats) }),
             }).catch(() => {});
-          } else {
-            chats = [];
           }
         }
-      } else if (backupChats.length > 0) {
-        chats = backupChats;
+      } else {
+        chats = mergeChats(backupChats, legacyChats);
       }
     } catch {
-      if (backupChats.length > 0) chats = backupChats;
+      chats = mergeChats(backupChats, legacyChats);
     }
 
     activeId = chats.some((c) => c.id === activeId) ? activeId : chats[0]?.id || null;
@@ -1074,19 +1105,6 @@
       meta.appendChild(
         makeActBtn("Regenerate", () => regenerateLast())
       );
-    }
-
-    if (!ctrl) {
-      const del = makeActBtn("Delete", () => {
-        const c = activeChat();
-        if (!c) return;
-        c.messages.splice(idx, 1);
-        c.updatedAt = Date.now();
-        saveChats();
-        renderChat();
-      });
-      del.classList.add("danger");
-      meta.appendChild(del);
     }
 
     wrap.appendChild(meta);
