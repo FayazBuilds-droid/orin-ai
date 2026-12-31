@@ -31,6 +31,9 @@
   const voiceState = $("#voiceState");
   const voiceCaption = $("#voiceCaption");
   const voiceToggleBtn = $("#voiceToggleBtn");
+  const voiceSpeakerBtn = $("#voiceSpeakerBtn");
+  const voiceSpkIcon = $("#voiceSpkIcon");
+  const voiceSpkLbl = $("#voiceSpkLbl");
   const voiceMicIcon = $("#voiceMicIcon");
   const voiceMicLbl = $("#voiceMicLbl");
   const voiceLangSelect = $("#voiceLangSelect");
@@ -1557,7 +1560,7 @@
     renderList();
     renderChat();
 
-    if (!wasStopped && full && (voiceModeActive || settings.autoSpeak)) {
+    if (!wasStopped && full && ((voiceModeActive && !voiceSpeakerMuted) || (!voiceModeActive && settings.autoSpeak))) {
       speakReplyText(
         full,
         () => {
@@ -1919,8 +1922,12 @@
   const MIC_OFF_SVG = `<line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23M12 19v3M8 22h8"/>`;
   const STOP_SVG = `<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"/>`;
 
+  const SPK_ON_SVG = `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>`;
+  const SPK_OFF_SVG = `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>`;
+
   let voiceModeActive = false;
   let voicePaused = false;
+  let voiceSpeakerMuted = false;
   let voiceRec = null;
   let voiceSilenceTimer = null;
   let voicePendingReplay = null;
@@ -1939,18 +1946,20 @@
     };
   }
 
-  function setVoiceUI(mode, label, showStopIcon = false) {
+  function setVoiceUI(mode, label) {
     voiceOrbWrap.className = "voice-orb-wrap " + (mode || "");
     voiceState.textContent = label || "";
     if (voiceCaption) voiceCaption.hidden = true;
-    const isBusy = showStopIcon || mode === "speaking" || mode === "thinking";
-    voiceToggleBtn.classList.toggle("muted", !isBusy && voicePaused);
-    if (voiceMicIcon) {
-      voiceMicIcon.innerHTML = isBusy ? STOP_SVG : voicePaused ? MIC_OFF_SVG : MIC_ON_SVG;
-    }
-    if (voiceMicLbl) {
-      voiceMicLbl.textContent = isBusy ? "Stop" : voicePaused ? "Mic Off" : "Mic On";
-    }
+
+    // Dedicated, always-clear Mic On / Mic Off button
+    voiceToggleBtn.classList.toggle("muted", voicePaused);
+    if (voiceMicIcon) voiceMicIcon.innerHTML = voicePaused ? MIC_OFF_SVG : MIC_ON_SVG;
+    if (voiceMicLbl) voiceMicLbl.textContent = voicePaused ? "Mic Off" : "Mic On";
+
+    // Dedicated, always-clear AI Voice On / Voice Off button
+    if (voiceSpeakerBtn) voiceSpeakerBtn.classList.toggle("muted", voiceSpeakerMuted);
+    if (voiceSpkIcon) voiceSpkIcon.innerHTML = voiceSpeakerMuted ? SPK_OFF_SVG : SPK_ON_SVG;
+    if (voiceSpkLbl) voiceSpkLbl.textContent = voiceSpeakerMuted ? "Voice Off" : "Voice On";
   }
 
   function stopVoiceRec() {
@@ -2062,6 +2071,7 @@
     }
     voiceModeActive = true;
     voicePaused = false;
+    voiceSpeakerMuted = false;
     voicePendingReplay = null;
     updateVoiceLangUI();
     voiceOverlay.hidden = false;
@@ -2086,6 +2096,21 @@
   voiceModeBtn.onclick = openVoiceMode;
   voiceEndBtn.onclick = closeVoiceMode;
   closeVoiceTopBtn.onclick = closeVoiceMode;
+  if (voiceSpeakerBtn) {
+    voiceSpeakerBtn.onclick = () => {
+      unlockAudio();
+      voiceSpeakerMuted = !voiceSpeakerMuted;
+      if (voiceSpeakerMuted) {
+        stopAllAudio();
+        if (voiceModeActive && !voicePaused && !isStreaming) startVoiceTurnListening();
+        else setVoiceUI(isStreaming ? "thinking" : "", isStreaming ? "Thinking…" : voicePaused ? "Mic Off" : "Listening…");
+      } else {
+        setVoiceUI(voiceOrbWrap.classList.contains("listening") ? "listening" : "", voiceState.textContent || "Voice On");
+      }
+      toast(voiceSpeakerMuted ? "Orin voice muted" : "Orin voice on");
+    };
+  }
+
   voiceToggleBtn.onclick = () => {
     unlockAudio();
     if (!voiceModeActive) return;
@@ -2098,24 +2123,13 @@
       return;
     }
 
-    // If Orin is thinking or speaking, STOP immediately and listen again!
-    if (ctrl || !sharedAudio.paused || ttsReqCtrl || window.speechSynthesis?.speaking) {
-      stopAllAudio();
-      if (ctrl) {
-        ctrl.abort();
-        ctrl = null;
-        setBusy(false);
-      }
-      voicePaused = false;
-      startVoiceTurnListening();
-      return;
-    }
-
     voicePaused = !voicePaused;
     if (voicePaused) {
       stopVoiceRec();
       setVoiceUI("", "Mic Off");
     } else {
+      // Turn mic ON — if Orin was mid-speech, interrupt her cleanly to listen
+      stopAllAudio();
       startVoiceTurnListening();
     }
   };

@@ -366,10 +366,16 @@
     </div>
     <div class="voice-controls">
       <div class="voice-ctrl-wrap">
-        <button type="button" id="voiceToggleBtn" class="voice-ctrl main" title="Turn microphone on or off" aria-label="Toggle microphone">
+        <button type="button" id="voiceToggleBtn" class="voice-ctrl main" title="Turn your mic on or off" aria-label="Toggle microphone">
           <svg id="voiceMicIcon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3M8 22h8"/></svg>
         </button>
         <span class="voice-ctrl-lbl" id="voiceMicLbl">Mic On</span>
+      </div>
+      <div class="voice-ctrl-wrap">
+        <button type="button" id="voiceSpeakerBtn" class="voice-ctrl speaker" title="Turn AI voice on or off" aria-label="Toggle AI voice">
+          <svg id="voiceSpkIcon" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </button>
+        <span class="voice-ctrl-lbl" id="voiceSpkLbl">Voice On</span>
       </div>
       <div class="voice-ctrl-wrap">
         <button type="button" id="voiceEndBtn" class="voice-ctrl end" title="End voice conversation" aria-label="End voice conversation">

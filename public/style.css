@@ -2171,6 +2171,17 @@ html[data-mode="light"] .voice-overlay {
 .voice-ctrl.main.muted {
   background: rgba(255, 255, 255, 0.14);
   color: var(--mut);
+  box-shadow: none;
+}
+.voice-ctrl.speaker {
+  background: var(--panel);
+  color: var(--b);
+  border: 1.5px solid var(--border);
+}
+.voice-ctrl.speaker.muted {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--mut);
+  border-color: rgba(255, 255, 255, 0.15);
 }
 .voice-ctrl.end {
   background: linear-gradient(135deg, #e11d48, #f43f5e);
