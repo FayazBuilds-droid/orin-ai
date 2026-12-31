@@ -2,9 +2,14 @@
 <html lang="en" data-theme="gold" data-mode="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description" content="Orin AI — Your intelligent AI assistant for ideas, writing, code, and everyday answers." />
-  <meta name="theme-color" content="#0a0907" />
+  <meta name="theme-color" content="#0a0809" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Orin AI" />
+  <link rel="manifest" href="/manifest.json" />
   <title>Orin AI</title>
 
   <!-- Open Graph / WhatsApp / Social Preview (square logo card) -->
@@ -26,9 +31,9 @@
   <meta name="twitter:title" content="Orin AI" />
   <meta name="twitter:description" content="Your intelligent AI assistant for ideas, writing, code, and everyday answers." />
   <meta name="twitter:image" content="https://orin-ai-722b.onrender.com/og-thumb.jpg" />
-  <link rel="icon" type="image/jpeg" href="orin-logo.jpg" />
-  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <link rel="apple-touch-icon" href="orin-logo.jpg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -325,7 +330,10 @@
   <div id="voiceOverlay" class="voice-overlay" hidden role="dialog" aria-modal="true" aria-label="Voice conversation with Orin">
     <div class="voice-top">
       <span class="voice-brand">Orin AI · Voice</span>
-      <button id="closeVoiceTopBtn" class="icon-btn" aria-label="Close voice mode">×</button>
+      <div class="voice-top-right">
+        <button id="voiceLangBtn" type="button" class="voice-lang-btn" title="Switch voice input language">ML / EN</button>
+        <button id="closeVoiceTopBtn" class="icon-btn" aria-label="Close voice mode">×</button>
+      </div>
     </div>
     <div class="voice-center">
       <div class="voice-orb-wrap" id="voiceOrbWrap">

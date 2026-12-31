@@ -31,6 +31,7 @@
   const voiceState = $("#voiceState");
   const voiceCaption = $("#voiceCaption");
   const voiceToggleBtn = $("#voiceToggleBtn");
+  const voiceLangBtn = $("#voiceLangBtn");
   const voiceEndBtn = $("#voiceEndBtn");
   const closeVoiceTopBtn = $("#closeVoiceTopBtn");
   const dropOverlay = $("#dropOverlay");
@@ -1577,6 +1578,33 @@
     };
   }
 
+  let activeAudio = null;
+  let activeAudioUrl = null;
+  let ttsReqCtrl = null;
+
+  function stopAllAudio() {
+    if (ttsReqCtrl) {
+      try { ttsReqCtrl.abort(); } catch {}
+      ttsReqCtrl = null;
+    }
+    if (activeAudio) {
+      try {
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+        activeAudio.onended = null;
+        activeAudio.onerror = null;
+      } catch {}
+      activeAudio = null;
+    }
+    if (activeAudioUrl) {
+      try { URL.revokeObjectURL(activeAudioUrl); } catch {}
+      activeAudioUrl = null;
+    }
+    if ("speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch {}
+    }
+  }
+
   function cleanForSpeech(text) {
     return String(text || "")
       .replace(/```[\s\S]*?```/g, " Code snippet shown on screen. ")
@@ -1584,79 +1612,104 @@
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
       .replace(/[#*_~>|]/g, " ")
       .replace(/\s+/g, " ")
-      .trim();
+      .trim()
+      .slice(0, 850);
   }
 
-  function pickPreferredVoice(text) {
-    if (!("speechSynthesis" in window)) return null;
-    const voices = window.speechSynthesis.getVoices() || [];
-    if (!voices.length) return null;
-    // Use Malayalam voice if Malayalam script is present
-    if (/[\u0D00-\u0D7F]/.test(text)) {
-      const ml = voices.find((v) => /ml[-_]IN|malayalam/i.test(v.lang + " " + v.name));
-      if (ml) return ml;
-    }
-    return (
-      voices.find((v) => /en[-_]IN/i.test(v.lang) && /natural|neural|google|heera|neerja/i.test(v.name)) ||
-      voices.find((v) => /en[-_](US|GB|IN)/i.test(v.lang) && /natural|neural|samantha|google|aria|ava|jenny/i.test(v.name)) ||
-      voices.find((v) => /en[-_]IN/i.test(v.lang)) ||
-      voices.find((v) => /^en/i.test(v.lang)) ||
-      voices[0]
-    );
-  }
-
-  function speakReplyText(text, onDone) {
-    if (!("speechSynthesis" in window)) {
-      if (onDone) onDone();
-      return null;
-    }
-    window.speechSynthesis.cancel();
+  async function speakReplyText(text, onDone) {
+    stopAllAudio();
     const clean = cleanForSpeech(text);
     if (!clean) {
       if (onDone) onDone();
-      return null;
+      return;
     }
-    const utter = new SpeechSynthesisUtterance(clean);
-    const v = pickPreferredVoice(clean);
-    if (v) utter.voice = v;
-    utter.rate = 1.02;
-    utter.pitch = 1;
+
     if (voiceModeActive) {
-      setVoiceUI("speaking", "Speaking…", text.slice(0, 320) + (text.length > 320 ? "…" : ""));
+      setVoiceUI("thinking", "Preparing voice…", text.slice(0, 320) + (text.length > 320 ? "…" : ""));
     }
-    utter.onend = () => { if (onDone) onDone(); };
-    utter.onerror = () => { if (onDone) onDone(); };
-    window.speechSynthesis.speak(utter);
-    return utter;
+
+    // Use natural server-side Gemini TTS (with instant Google ml/en MP3 fallback)
+    ttsReqCtrl = new AbortController();
+    const myCtrl = ttsReqCtrl;
+    try {
+      const r = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: clean,
+          lang: voiceLang === "ml-IN" ? "ml" : undefined,
+        }),
+        signal: myCtrl.signal,
+      });
+      if (!r.ok) throw new Error("TTS HTTP " + r.status);
+      const blob = await r.blob();
+      if (myCtrl.signal.aborted) return;
+
+      activeAudioUrl = URL.createObjectURL(blob);
+      activeAudio = new Audio(activeAudioUrl);
+      activeAudio.onplay = () => {
+        if (voiceModeActive) {
+          setVoiceUI("speaking", "Speaking…", text.slice(0, 320) + (text.length > 320 ? "…" : ""));
+        }
+      };
+      activeAudio.onended = () => {
+        stopAllAudio();
+        if (onDone) onDone();
+      };
+      activeAudio.onerror = () => {
+        stopAllAudio();
+        if (onDone) onDone();
+      };
+      await activeAudio.play();
+      return;
+    } catch (e) {
+      if (e?.name === "AbortError") return;
+      // Fallback to browser SpeechSynthesis only if network/TTS failed
+      if ("speechSynthesis" in window) {
+        const utter = new SpeechSynthesisUtterance(clean);
+        utter.lang = voiceLang || "en-IN";
+        if (voiceModeActive) {
+          setVoiceUI("speaking", "Speaking…", text.slice(0, 320) + (text.length > 320 ? "…" : ""));
+        }
+        utter.onend = () => { if (onDone) onDone(); };
+        utter.onerror = () => { if (onDone) onDone(); };
+        window.speechSynthesis.speak(utter);
+        return;
+      }
+      if (onDone) onDone();
+    } finally {
+      if (ttsReqCtrl === myCtrl) ttsReqCtrl = null;
+    }
   }
 
-  function toggleSpeak(text, btn) {
-    if (!("speechSynthesis" in window)) {
-      toast("Read aloud not supported in this browser");
-      return;
-    }
-    if (activeSpeechBtn === btn && window.speechSynthesis.speaking) {
-      window.speechSynthesis.cancel();
-      btn.textContent = "🔊 Listen";
-      btn.classList.remove("speaking");
-      activeSpeechBtn = null;
-      return;
-    }
-    window.speechSynthesis.cancel();
+  function resetActiveSpeechBtn() {
     if (activeSpeechBtn) {
       activeSpeechBtn.textContent = "🔊 Listen";
       activeSpeechBtn.classList.remove("speaking");
+      activeSpeechBtn = null;
     }
+  }
+
+  function toggleSpeak(text, btn) {
+    if (activeSpeechBtn === btn) {
+      stopAllAudio();
+      resetActiveSpeechBtn();
+      return;
+    }
+    stopAllAudio();
+    resetActiveSpeechBtn();
     activeSpeechBtn = btn;
-    btn.textContent = "⏹ Stop";
+    btn.textContent = "⏳ Loading…";
     btn.classList.add("speaking");
     speakReplyText(text, () => {
-      if (activeSpeechBtn === btn) {
-        btn.textContent = "🔊 Listen";
-        btn.classList.remove("speaking");
-        activeSpeechBtn = null;
-      }
+      if (activeSpeechBtn === btn) resetActiveSpeechBtn();
     });
+    // Switch label to Stop once audio starts playing (brief check)
+    setTimeout(() => {
+      if (activeSpeechBtn === btn && (activeAudio || window.speechSynthesis?.speaking)) {
+        btn.textContent = "⏹ Stop";
+      }
+    }, 350);
   }
 
   // ---------- Hands-Free Live Voice Conversation Mode ----------
@@ -1664,6 +1717,25 @@
   let voicePaused = false;
   let voiceRec = null;
   let voiceSilenceTimer = null;
+  let voiceLang = localStorage.getItem("orin_voice_lang") || "ml-IN";
+
+  function updateVoiceLangUI() {
+    if (!voiceLangBtn) return;
+    voiceLangBtn.textContent = voiceLang === "ml-IN" ? "ML" : "EN";
+    voiceLangBtn.title =
+      voiceLang === "ml-IN" ? "Listening in Malayalam (tap to switch to English)" : "Listening in English (tap to switch to Malayalam)";
+  }
+  updateVoiceLangUI();
+
+  if (voiceLangBtn) {
+    voiceLangBtn.onclick = () => {
+      voiceLang = voiceLang === "ml-IN" ? "en-IN" : "ml-IN";
+      try { localStorage.setItem("orin_voice_lang", voiceLang); } catch {}
+      updateVoiceLangUI();
+      toast(voiceLang === "ml-IN" ? "Voice set to Malayalam" : "Voice set to English");
+      if (voiceModeActive && !voicePaused) startVoiceTurnListening();
+    };
+  }
 
   function setVoiceUI(mode, label, caption) {
     voiceOrbWrap.className = "voice-orb-wrap " + (mode || "");
@@ -1687,16 +1759,16 @@
       return;
     }
     stopVoiceRec();
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    stopAllAudio();
 
     let transcript = "";
     voiceRec = new SpeechRec();
     voiceRec.continuous = true;
     voiceRec.interimResults = true;
-    voiceRec.lang = navigator.language || "en-IN";
+    voiceRec.lang = voiceLang;
 
     voiceRec.onstart = () => {
-      setVoiceUI("listening", "Listening…", "Speak naturally — I'm listening");
+      setVoiceUI("listening", "Listening…", voiceLang === "ml-IN" ? "മലയാളത്തിൽ സംസാരിക്കൂ…" : "Speak naturally — I'm listening");
     };
 
     voiceRec.onresult = (e) => {
@@ -1764,6 +1836,7 @@
     }
     voiceModeActive = true;
     voicePaused = false;
+    updateVoiceLangUI();
     voiceOverlay.hidden = false;
     startVoiceTurnListening();
   }
@@ -1772,7 +1845,8 @@
     voiceModeActive = false;
     voicePaused = false;
     stopVoiceRec();
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    stopAllAudio();
+    resetActiveSpeechBtn();
     if (ctrl) ctrl.abort();
     voiceOverlay.hidden = true;
   }
@@ -1782,9 +1856,8 @@
   closeVoiceTopBtn.onclick = closeVoiceMode;
   voiceToggleBtn.onclick = () => {
     if (!voiceModeActive) return;
-    if (window.speechSynthesis?.speaking) {
-      // Interrupt Orin & start listening right away!
-      window.speechSynthesis.cancel();
+    if (activeAudio || ttsReqCtrl || window.speechSynthesis?.speaking) {
+      stopAllAudio();
       voicePaused = false;
       startVoiceTurnListening();
       return;

@@ -504,6 +504,112 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
+// ---------- Natural Speech (TTS): Gemini voice + fast Google fallback ----------
+function pcmToWavBuffer(pcmBuf, sampleRate = 24000, channels = 1, bitDepth = 16) {
+  const byteRate = (sampleRate * channels * bitDepth) / 8;
+  const blockAlign = (channels * bitDepth) / 8;
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + pcmBuf.length, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitDepth, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(pcmBuf.length, 40);
+  return Buffer.concat([header, pcmBuf]);
+}
+
+function detectTtsLang(text) {
+  if (/[\u0D00-\u0D7F]/.test(text)) return "ml";
+  const manglishRe = /\b(njan|enikku|ninakku|ningal|sukham|aanu|entha|enthaan|cheyyam|cheyyu|cheythu|parayoo|parayamo|koode|vendam|venam|undu|und|illa|nanni|avide|ivide|evide|kittum|patti|aakki|aayi|pokam|kandu|sheri|chetta|machane|sughamaano|vishesham|nthaa)\b/i;
+  if (manglishRe.test(text)) return "ml";
+  return "en";
+}
+
+function splitTtsChunks(text, maxLen = 170) {
+  const words = text.split(/\s+/);
+  const chunks = [];
+  let cur = "";
+  for (const w of words) {
+    if (!w) continue;
+    if ((cur + " " + w).trim().length > maxLen) {
+      if (cur) chunks.push(cur);
+      cur = w.length > maxLen ? w.slice(0, maxLen) : w;
+    } else {
+      cur = (cur + " " + w).trim();
+    }
+  }
+  if (cur) chunks.push(cur);
+  return chunks.slice(0, 6);
+}
+
+app.post("/api/tts", auth.requireAuth, async (req, res) => {
+  try {
+    const raw = typeof req.body?.text === "string" ? req.body.text : "";
+    const text = raw.replace(/\s+/g, " ").trim().slice(0, 900);
+    if (!text) return res.status(400).json({ error: "No text provided." });
+
+    const langHint =
+      req.body?.lang === "ml" || req.body?.lang === "en" ? req.body.lang : detectTtsLang(text);
+
+    // 1. Try Gemini native studio TTS first (speaks Malayalam, Manglish & English naturally!)
+    if (!isPlaceholderKey(GEMINI_KEY) && text.length <= 650) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      try {
+        const gRes = await fetch(
+          "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+          {
+            method: "POST",
+            signal: ctrl.signal,
+            headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text }] }],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Aoede" } } },
+              },
+            }),
+          }
+        );
+        if (gRes.ok) {
+          const gj = await gRes.json().catch(() => ({}));
+          const b64 = gj.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+          if (b64) {
+            const wav = pcmToWavBuffer(Buffer.from(b64, "base64"), 24000);
+            res.set({ "Content-Type": "audio/wav", "Cache-Control": "no-store" });
+            return res.send(wav);
+          }
+        }
+      } catch {
+        // Fall through to fast Google TTS fallback
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // 2. Fast Google TTS fallback (Malayalam / English MP3)
+    const chunks = splitTtsChunks(text, 170);
+    const bufs = [];
+    for (const chunk of chunks) {
+      const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${langHint}&q=${encodeURIComponent(chunk)}`;
+      const tr = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
+      if (!tr.ok) throw new Error("Voice synthesis unavailable.");
+      bufs.push(Buffer.from(await tr.arrayBuffer()));
+    }
+    res.set({ "Content-Type": "audio/mpeg", "Cache-Control": "no-store" });
+    return res.send(Buffer.concat(bufs));
+  } catch (e) {
+    res.status(500).json({ error: e.message || "Could not generate voice audio." });
+  }
+});
+
 // Fallback for SPA routing
 app.get("*", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
