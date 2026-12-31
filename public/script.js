@@ -1437,6 +1437,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: payloadMessages,
+          voiceMode: !!voiceModeActive,
           customInstructions: {
             nickname: settings.nickname || "",
             language: "auto",
@@ -1533,7 +1534,7 @@
           }
         },
         undefined,
-        voiceModeActive
+        false
       );
     } else if (voiceModeActive && !voicePaused) {
       setTimeout(() => startVoiceTurnListening(), 250);
@@ -2057,11 +2058,11 @@
     unlockAudio();
     if (!voiceModeActive) return;
 
-    // If autoplay was blocked, tapping replays Orin's reply immediately!
+    // If autoplay was blocked, tapping replays Orin's natural voice immediately!
     if (voicePendingReplay) {
       const rp = voicePendingReplay;
       voicePendingReplay = null;
-      speakReplyText(rp.text, rp.onDone, undefined, true);
+      speakReplyText(rp.text, rp.onDone, undefined, false);
       return;
     }
 

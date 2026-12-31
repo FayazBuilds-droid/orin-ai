@@ -430,7 +430,11 @@ app.post("/api/chat", async (req, res) => {
       order.push(...available);
     }
 
-    const systemPrompt = buildSystemPrompt(req.body?.customInstructions);
+    let systemPrompt = buildSystemPrompt(req.body?.customInstructions);
+    if (req.body?.voiceMode === true) {
+      systemPrompt +=
+        "\n\nYou are currently in a live voice conversation. Reply concisely in 1 to 3 short, warm, natural spoken sentences. Do not use Markdown symbols, bullet lists, tables, code blocks, or emojis.";
+    }
 
     let r = null;
     let activeProvider = order[0];
@@ -572,11 +576,11 @@ app.post("/api/tts", auth.requireAuth, async (req, res) => {
     // Prefer detected native script language if the user switched UI to English but got Malayalam reply
     const finalLang = detected !== "en" ? detected : langHint;
 
-    // 1. Try fast Google TTS MP3 first when client requests instant mode, or Gemini studio TTS first for rich natural voice
+    // 1. Always prefer Gemini native studio TTS (warm, expressive, natural human voice in all languages!)
     const useFast = req.body?.fast === true;
     if (!useFast && !isPlaceholderKey(GEMINI_KEY) && text.length <= 650) {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const timer = setTimeout(() => ctrl.abort(), 12000);
       try {
         const gRes = await fetch(
           "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
