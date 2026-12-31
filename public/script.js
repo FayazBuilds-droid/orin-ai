@@ -57,15 +57,6 @@
 
   // Settings elements
   const settingsModal = $("#settingsModal");
-  const providerSelect = $("#providerSelect");
-  const providerHint = $("#providerHint");
-  const modelSelect = $("#modelSelect");
-  const customModelInput = $("#customModelInput");
-  const thinkingField = $("#thinkingField");
-  const thinkingSelect = $("#thinkingSelect");
-  const tempRange = $("#tempRange");
-  const tempVal = $("#tempVal");
-  const sysPromptInput = $("#sysPromptInput");
   const modeSwitch = $("#modeSwitch");
   const themeSwatches = $("#themeSwatches");
   const bgMotionToggle = $("#bgMotionToggle");
@@ -82,12 +73,7 @@
   const STORE_SETTINGS = "orin_settings";
 
   let serverConfig = {
-    defaultProvider: "gemini",
-    defaultModel: "gemini-3.6-flash",
-    availableProviders: [],
     hasKey: false,
-    models: { gemini: [], groq: [] },
-    defaultSystemPrompt: "",
     googleClientId: "",
     user: null,
   };
@@ -119,20 +105,18 @@
   // ---------- Storage & Migration ----------
   function loadSettings() {
     const defaults = {
-      provider: "",
-      model: "",
-      thinkingLevel: "",
-      temperature: 0.8,
-      systemPrompt: "",
       theme: "gold",
       mode: "dark",
       bgMotion: true,
     };
     try {
       const saved = JSON.parse(localStorage.getItem(STORE_SETTINGS) || "{}");
-      const merged = { ...defaults, ...saved };
-      if (merged.theme === "cosmic") merged.theme = "gold";
-      return merged;
+      const theme = saved.theme === "cosmic" ? "gold" : saved.theme || "gold";
+      return {
+        theme,
+        mode: saved.mode === "light" ? "light" : "dark",
+        bgMotion: saved.bgMotion !== false,
+      };
     } catch {
       return defaults;
     }
@@ -509,13 +493,6 @@
 
   const activeChat = () =>
     isIncognito ? incognitoChat : chats.find((c) => c.id === activeId) || null;
-  const effectiveProvider = () => settings.provider || serverConfig.defaultProvider || "gemini";
-  const effectiveModel = () => {
-    if (settings.model) return settings.model;
-    const p = effectiveProvider();
-    if (p === serverConfig.defaultProvider && serverConfig.defaultModel) return serverConfig.defaultModel;
-    return serverConfig.models?.[p]?.[0]?.id || (p === "gemini" ? "gemini-3.6-flash" : "openai/gpt-oss-120b");
-  };
 
   function toast(msg, ms = 2600) {
     toastEl.textContent = msg;
@@ -1261,11 +1238,6 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          provider: effectiveProvider(),
-          model: effectiveModel(),
-          systemPrompt: settings.systemPrompt || undefined,
-          temperature: settings.temperature,
-          thinkingLevel: settings.thinkingLevel || undefined,
           messages: payloadMessages,
         }),
         signal: ctrl.signal,
@@ -1586,38 +1558,7 @@
   }
 
   // ---------- Settings Modal ----------
-  function populateModelSelect(provider) {
-    modelSelect.innerHTML = "";
-    const list = serverConfig.models?.[provider] || [];
-    list.forEach((m) => {
-      const opt = document.createElement("option");
-      opt.value = m.id;
-      opt.textContent = `${m.label} — ${m.desc}`;
-      modelSelect.appendChild(opt);
-    });
-    const configured = (serverConfig.availableProviders || []).includes(provider);
-    providerHint.textContent = configured
-      ? "✓ API key detected in .env"
-      : `⚠️ Add ${provider === "gemini" ? "GEMINI_API_KEY" : "GROQ_API_KEY"} to .env to use ${provider}`;
-    thinkingField.hidden = provider !== "gemini";
-  }
-
   function openSettings() {
-    const p = effectiveProvider();
-    providerSelect.value = p;
-    populateModelSelect(p);
-    const curModel = effectiveModel();
-    const hasOption = Array.from(modelSelect.options).some((o) => o.value === curModel);
-    if (hasOption) {
-      modelSelect.value = curModel;
-      customModelInput.value = "";
-    } else {
-      customModelInput.value = curModel;
-    }
-    thinkingSelect.value = settings.thinkingLevel || "";
-    tempRange.value = String(settings.temperature ?? 0.8);
-    tempVal.textContent = tempRange.value;
-    sysPromptInput.value = settings.systemPrompt || serverConfig.defaultSystemPrompt || "";
     bgMotionToggle.checked = settings.bgMotion !== false;
     const curMode = settings.mode === "light" ? "light" : "dark";
     modeSwitch.querySelectorAll(".mode-btn").forEach((mb) => {
@@ -1633,11 +1574,6 @@
     settingsModal.hidden = true;
   }
 
-  providerSelect.onchange = () => populateModelSelect(providerSelect.value);
-  tempRange.oninput = () => (tempVal.textContent = tempRange.value);
-  $("#resetSysPromptBtn").onclick = () => {
-    sysPromptInput.value = serverConfig.defaultSystemPrompt || "";
-  };
   modeSwitch.addEventListener("click", (e) => {
     const mb = e.target.closest(".mode-btn");
     if (!mb) return;
@@ -1656,12 +1592,6 @@
   $("#saveSettingsBtn").onclick = () => {
     const selectedMode = modeSwitch.querySelector(".mode-btn.active")?.dataset.mode || "dark";
     const selectedTheme = themeSwatches.querySelector(".swatch.active")?.dataset.theme || "gold";
-    settings.provider = providerSelect.value;
-    settings.model = customModelInput.value.trim() || modelSelect.value;
-    settings.thinkingLevel = thinkingSelect.value;
-    settings.temperature = Number(tempRange.value);
-    const sp = sysPromptInput.value.trim();
-    settings.systemPrompt = sp === (serverConfig.defaultSystemPrompt || "").trim() ? "" : sp;
     settings.mode = selectedMode;
     settings.theme = selectedTheme;
     settings.bgMotion = bgMotionToggle.checked;

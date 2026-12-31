@@ -173,48 +173,6 @@
       </div>
       <div class="modal-body">
         <div class="field">
-          <label for="providerSelect">AI Provider</label>
-          <select id="providerSelect">
-            <option value="gemini">Google Gemini</option>
-            <option value="groq">Groq</option>
-          </select>
-          <small id="providerHint" class="field-hint"></small>
-        </div>
-
-        <div class="field">
-          <label for="modelSelect">Model</label>
-          <select id="modelSelect"></select>
-          <input id="customModelInput" type="text" placeholder="Or enter custom model ID (optional)" />
-        </div>
-
-        <div class="field" id="thinkingField">
-          <label for="thinkingSelect">Thinking Level <small>(Gemini 3.x)</small></label>
-          <select id="thinkingSelect">
-            <option value="">Default (model auto)</option>
-            <option value="low">Low — fastest</option>
-            <option value="medium">Medium — balanced</option>
-            <option value="high">High — deeper reasoning</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <div class="field-row">
-            <label for="tempRange">Temperature</label>
-            <span id="tempVal" class="pill-val">0.8</span>
-          </div>
-          <input id="tempRange" type="range" min="0" max="2" step="0.1" value="0.8" />
-          <small class="field-hint">Lower = focused & factual · Higher = creative & varied</small>
-        </div>
-
-        <div class="field">
-          <div class="field-row">
-            <label for="sysPromptInput">System Instructions (Persona)</label>
-            <button id="resetSysPromptBtn" type="button" class="link-btn">Reset default</button>
-          </div>
-          <textarea id="sysPromptInput" rows="4" placeholder="Tell Orin how to behave..."></textarea>
-        </div>
-
-        <div class="field">
           <label>Appearance</label>
           <div class="mode-switch" id="modeSwitch" role="group" aria-label="Color mode">
             <button type="button" class="mode-btn active" data-mode="dark">

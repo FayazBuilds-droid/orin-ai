@@ -7,7 +7,7 @@ services:
     startCommand: npm start
     envVars:
       - key: PROVIDER
-        value: gemini
+        value: groq
       - key: MODEL
         value: gemini-3.6-flash
       - key: GROQ_MODEL

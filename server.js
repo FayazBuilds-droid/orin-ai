@@ -51,11 +51,21 @@ function getAvailableProviders() {
 
 function resolveDefaultProvider() {
   const explicit = (process.env.PROVIDER || "").trim().toLowerCase();
-  if (explicit === "gemini" && !isPlaceholderKey(GEMINI_KEY)) return "gemini";
   if (explicit === "groq" && !isPlaceholderKey(GROQ_KEY)) return "groq";
-  if (!isPlaceholderKey(GEMINI_KEY)) return "gemini";
+  if (explicit === "gemini" && !isPlaceholderKey(GEMINI_KEY)) return "gemini";
   if (!isPlaceholderKey(GROQ_KEY)) return "groq";
-  return explicit === "groq" ? "groq" : "gemini";
+  if (!isPlaceholderKey(GEMINI_KEY)) return "gemini";
+  return explicit === "gemini" ? "gemini" : "groq";
+}
+
+function hasBinaryAttachment(messages) {
+  return messages.some(
+    (m) =>
+      Array.isArray(m.attachments) &&
+      m.attachments.some(
+        (a) => a && a.data && a.mimeType && /^(image\/|application\/pdf$)/.test(a.mimeType)
+      )
+  );
 }
 
 function getKeyForProvider(provider) {
@@ -263,19 +273,9 @@ app.get("/api/health", (req, res) => {
 
 app.get("/api/config", (req, res) => {
   const availableProviders = getAvailableProviders();
-  const defaultProvider = resolveDefaultProvider();
-  const models = {
-    gemini: GEMINI_MODELS,
-    groq: GROQ_MODELS,
-  };
   const user = auth.getUserFromRequest(req);
   res.json({
-    defaultProvider,
-    defaultModel: getDefaultModel(defaultProvider),
-    availableProviders,
     hasKey: availableProviders.length > 0,
-    models,
-    defaultSystemPrompt: DEFAULT_SYSTEM,
     googleClientId: GOOGLE_CLIENT_ID,
     user: auth.publicUser(user),
   });
@@ -368,52 +368,58 @@ app.post("/api/chat", async (req, res) => {
   });
 
   try {
-    const requestedProvider = (req.body?.provider || "").toString().trim().toLowerCase();
-    const provider =
-      requestedProvider === "gemini" || requestedProvider === "groq"
-        ? requestedProvider
-        : resolveDefaultProvider();
-
-    const key = getKeyForProvider(provider);
-    if (isPlaceholderKey(key)) {
-      throw new Error(
-        provider === "gemini"
-          ? "GEMINI_API_KEY is missing in .env. Paste your key from Google AI Studio and restart the server."
-          : "GROQ_API_KEY is missing in .env. Paste your Groq API key and restart the server."
-      );
-    }
-
-    const modelRaw = (req.body?.model || "").toString().trim();
-    const model = modelRaw || getDefaultModel(provider);
-
     const messages = normalizeMessages(req.body?.messages);
     if (messages.length === 0) {
       throw new Error("Please enter a message before sending.");
     }
 
-    const systemPrompt =
-      typeof req.body?.systemPrompt === "string" && req.body.systemPrompt.trim()
-        ? req.body.systemPrompt.trim().slice(0, 6000)
-        : DEFAULT_SYSTEM;
+    // Smart auto-routing: fast Groq for text/code, Gemini for images/PDFs
+    const needsVision = hasBinaryAttachment(messages);
+    const available = getAvailableProviders();
+    if (available.length === 0) {
+      throw new Error("Service is not configured yet. Please contact the administrator.");
+    }
 
-    const temperature =
-      req.body?.temperature !== undefined && req.body?.temperature !== null
-        ? Number(req.body.temperature)
-        : undefined;
+    const order = [];
+    if (needsVision && available.includes("gemini")) {
+      order.push("gemini");
+      if (available.includes("groq")) order.push("groq");
+    } else if (available.includes("groq")) {
+      order.push("groq");
+      if (available.includes("gemini")) order.push("gemini");
+    } else {
+      order.push(...available);
+    }
 
-    const thinkingLevel =
-      typeof req.body?.thinkingLevel === "string" ? req.body.thinkingLevel.trim().toLowerCase() : "";
+    const systemPrompt = DEFAULT_SYSTEM;
 
-    const r = await callWithRetry({
-      provider,
-      key,
-      model,
-      messages,
-      systemPrompt,
-      temperature,
-      thinkingLevel,
-      signal: ctrl.signal,
-    });
+    let r = null;
+    let activeProvider = order[0];
+    let lastErr = null;
+    for (const p of order) {
+      try {
+        activeProvider = p;
+        const pModel = getDefaultModel(p);
+        const pKey = getKeyForProvider(p);
+        r = await callWithRetry({
+          provider: p,
+          key: pKey,
+          model: pModel,
+          messages,
+          systemPrompt,
+          temperature: 0.7,
+          thinkingLevel: p === "gemini" ? "low" : "",
+          signal: ctrl.signal,
+        });
+        break;
+      } catch (err) {
+        if (err && err.name === "AbortError") throw err;
+        lastErr = err;
+      }
+    }
+    if (!r) throw lastErr || new Error("Could not generate a response right now. Please try again.");
+
+    const provider = activeProvider;
 
     const reader = r.body.getReader();
     const dec = new TextDecoder();
