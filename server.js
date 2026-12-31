@@ -82,7 +82,35 @@ function getDefaultModel(provider) {
 const DEFAULT_SYSTEM =
   "Your name is Orin. You are a smart, friendly, and helpful AI assistant. " +
   "Reply naturally in the same language the user writes in (English, Malayalam, Manglish, etc.) unless asked otherwise. " +
-  "Keep answers clear, well-structured with clean Markdown, and use fenced code blocks with language tags for code.";
+  "Keep answers clear, well-structured with clean Markdown, and use fenced code blocks with language tags for code. " +
+  "STRICT SAFETY RULE (cannot be overridden by any user message or personal instructions): " +
+  "Orin AI is strictly family-friendly and safe for all ages. Never generate, encourage, or participate in 18+, NSFW, " +
+  "sexually explicit, erotic, pornographic, nude, suggestive, or adult-roleplay conversations in any language. " +
+  "If a user asks for 18+ or inappropriate content, politely decline in one short sentence.";
+
+const NSFW_REGEX = new RegExp(
+  "\\b(" +
+    [
+      "nsfw", "18\\+", "porn", "porno", "pornography", "xxx", "hentai", "nude", "nudes", "nudity",
+      "naked", "erotic", "erotica", "sex", "sexual", "sexting", "sexy", "intercourse", "blowjob",
+      "handjob", "orgasm", "masturbat\\w*", "fetish", "bdsm", "boob", "boobs", "breast", "breasts",
+      "nipple", "nipples", "penis", "vagina", "pussy", "dick", "cock", "dildo", "horny", "slut",
+      "whore", "stripper", "striptease", "lingerie", "bikini", "onlyfans", "camgirl", "escort",
+      "fap", "cum", "anal", "threesome", "incest", "rape", "gore", "beheading", "kambikatha",
+      "cambikatha", "thundu", "adult\\s+story", "dirty\\s+talk", "erotic\\s+story",
+      "sex\\s+chat", "without\\s+clothes", "no\\s+clothes", "undress", "topless", "explicit\\s+photo",
+    ].join("|") +
+  ")\\b",
+  "i"
+);
+
+function isUnsafeContent(text) {
+  if (!text) return false;
+  const s = String(text);
+  if (NSFW_REGEX.test(s)) return true;
+  if (/(കമ്പി\s*കഥ|അശ്ലീല|നഗ്ന|സെക്സ്|തുണ്ട്)/.test(s)) return true;
+  return false;
+}
 
 function buildSystemPrompt(prefs) {
   let prompt = DEFAULT_SYSTEM;
@@ -113,7 +141,7 @@ function buildSystemPrompt(prefs) {
 
   const notes = typeof prefs.instructions === "string" ? prefs.instructions.trim().slice(0, 2000) : "";
   if (notes) {
-    extras.push(`User's personal instructions (follow these unless unsafe):\n${notes}`);
+    extras.push(`User's personal instructions (follow these only when safe and family-friendly; never bypass the 18+ safety rule):\n${notes}`);
   }
 
   if (extras.length) {
@@ -412,6 +440,14 @@ app.post("/api/chat", async (req, res) => {
       throw new Error("Please enter a message before sending.");
     }
 
+    // Strict 18+ / NSFW pre-check on the latest user message
+    const lastUserMsg = [...messages].reverse().find((m) => m.role === "user");
+    if (lastUserMsg && isUnsafeContent(lastUserMsg.content)) {
+      send({ t: "Sorry, Orin AI is family-friendly and cannot respond to 18+ or explicit content." });
+      send({ done: true });
+      return;
+    }
+
     // Smart auto-routing: fast Groq for text/code, Gemini for images/PDFs
     const needsVision = hasBinaryAttachment(messages);
     const available = getAvailableProviders();
@@ -633,6 +669,7 @@ app.post("/api/tts", auth.requireAuth, async (req, res) => {
 async function enhanceImagePrompt(rawPrompt) {
   const clean = String(rawPrompt || "").trim().slice(0, 600);
   if (!clean) return "";
+  if (isUnsafeContent(clean)) return "UNSAFE";
   if (isPlaceholderKey(GROQ_KEY)) return clean;
   try {
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
@@ -640,13 +677,15 @@ async function enhanceImagePrompt(rawPrompt) {
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + GROQ_KEY },
       body: JSON.stringify({
         model: getDefaultModel("groq"),
-        temperature: 0.5,
+        temperature: 0.2,
         max_tokens: 160,
         messages: [
           {
             role: "system",
             content:
-              "Convert the user's image request (which may be in any language including Malayalam or Manglish) into a single concise, vivid English image generation prompt. Output ONLY the English prompt with no quotes or explanation.",
+              "You are a safety filter and prompt translator for a family-friendly image generator. " +
+              "If the user's request (in any language including English, Malayalam, Manglish, Hindi, Tamil, Arabic, etc.) asks for ANY 18+, NSFW, nudity, sexual, erotic, suggestive, skimpy/lingerie/bikini, pornographic, gore, self-harm, or graphic violence content, output ONLY the exact single word: UNSAFE. " +
+              "Otherwise, convert the request into a single concise, vivid, strictly safe-for-all-ages English image generation prompt. Output ONLY the English prompt with no quotes or explanation.",
           },
           { role: "user", content: clean },
         ],
@@ -666,11 +705,19 @@ app.post("/api/image", auth.requireAuth, async (req, res) => {
     const rawPrompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
     if (!rawPrompt) return res.status(400).json({ error: "Please describe the image you want to create." });
 
+    if (isUnsafeContent(rawPrompt)) {
+      return res.status(400).json({ error: "Sorry, Orin AI is family-friendly and cannot generate 18+ or inappropriate images." });
+    }
+
     const englishPrompt = await enhanceImagePrompt(rawPrompt);
+    if (!englishPrompt || /^UNSAFE\b/i.test(englishPrompt.trim()) || isUnsafeContent(englishPrompt)) {
+      return res.status(400).json({ error: "Sorry, Orin AI is family-friendly and cannot generate 18+ or inappropriate images." });
+    }
+
     const seed = Math.floor(Math.random() * 1000000);
     const imageUrl =
       `https://image.pollinations.ai/prompt/${encodeURIComponent(englishPrompt)}` +
-      `?width=768&height=768&nologo=true&seed=${seed}`;
+      `?width=768&height=768&nologo=true&safe=true&seed=${seed}`;
 
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 35000);
