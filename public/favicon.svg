@@ -1,15 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#17140d"/>
-      <stop offset="100%" stop-color="#050505"/>
+      <stop offset="0%" stop-color="#14110b"/>
+      <stop offset="100%" stop-color="#050504"/>
     </linearGradient>
     <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#f7de82"/>
-      <stop offset="50%" stop-color="#d4af37"/>
-      <stop offset="100%" stop-color="#9e7419"/>
+      <stop offset="0%" stop-color="#fae6a2"/>
+      <stop offset="48%" stop-color="#d4af37"/>
+      <stop offset="100%" stop-color="#8c6a12"/>
     </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="1.6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="url(#gold)" stroke-width="2.5"/>
-  <text x="32" y="43" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-weight="800" font-size="33" fill="url(#gold)">O</text>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="url(#gold)" stroke-width="1.6" stroke-opacity="0.55"/>
+  <!-- Orbital O ring -->
+  <circle cx="31" cy="33" r="17" fill="none" stroke="url(#gold)" stroke-width="5.2" stroke-linecap="round" stroke-dasharray="88 22" transform="rotate(-35 31 33)"/>
+  <circle cx="31" cy="33" r="10.5" fill="none" stroke="#f7de82" stroke-width="1.1" stroke-opacity="0.45"/>
+  <!-- 4-point AI star spark -->
+  <path d="M44 13 L45.8 18.6 L51.4 20.4 L45.8 22.2 L44 27.8 L42.2 22.2 L36.6 20.4 L42.2 18.6 Z" fill="#fae6a2" filter="url(#glow)"/>
 </svg>

@@ -919,7 +919,11 @@
 
     const avatar = document.createElement("div");
     avatar.className = "avatar " + (m.role === "assistant" ? "ai" : "me");
-    avatar.textContent = m.role === "assistant" ? "O" : "Y";
+    if (m.role === "assistant") {
+      avatar.innerHTML = `<img src="orin-logo.jpg" alt="Orin" />`;
+    } else {
+      avatar.textContent = "Y";
+    }
 
     const wrap = document.createElement("div");
     wrap.className = "msg-wrap";
@@ -1068,7 +1072,7 @@
         `<p>This chat won't be saved to your history or appear in the sidebar.</p>`;
     } else {
       hero.innerHTML =
-        `<div class="hero-orb">O</div>` +
+        `<div class="hero-orb"><img src="orin-logo.jpg" alt="Orin AI" /></div>` +
         `<h2>Welcome to Orin AI</h2>` +
         `<p>Your smart, friendly AI assistant — ask anything in English, Malayalam, or Manglish.</p>`;
     }
@@ -1213,7 +1217,7 @@
     row.className = "msg-row assistant";
     const avatar = document.createElement("div");
     avatar.className = "avatar ai";
-    avatar.textContent = "O";
+    avatar.innerHTML = `<img src="orin-logo.jpg" alt="Orin" />`;
     const wrap = document.createElement("div");
     wrap.className = "msg-wrap";
     const bubble = document.createElement("div");
