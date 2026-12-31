@@ -173,9 +173,30 @@
     return [];
   }
 
+  function userLocalKey(uid) {
+    return `orin_chats_u_${uid}`;
+  }
+
+  function saveUserLocalBackup(uid, list) {
+    try {
+      localStorage.setItem(userLocalKey(uid), JSON.stringify(slimChats(list)));
+    } catch {}
+  }
+
+  function loadUserLocalBackup(uid) {
+    try {
+      const raw = localStorage.getItem(userLocalKey(uid));
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
   function saveChats() {
     if (isIncognito) return; // Never save incognito chats!
     if (currentUser) {
+      saveUserLocalBackup(currentUser.id, chats);
       try {
         localStorage.setItem(STORE_ACTIVE, activeId || "");
       } catch {}
@@ -310,7 +331,9 @@
     authPassword.value = "";
     renderUserCard();
 
-    // Load per-user chats from server; if empty and localStorage has legacy chats, import them once
+    // Load per-user chats from server, falling back to this user's local backup
+    // if the server restarted/redeployed (Render free tier resets container disk)
+    const backupChats = loadUserLocalBackup(user.id);
     try {
       const res = await fetch("/api/chats");
       if (res.ok) {
@@ -318,10 +341,19 @@
         const serverChats = Array.isArray(data.chats) ? data.chats : [];
         if (serverChats.length > 0) {
           chats = serverChats;
+          saveUserLocalBackup(user.id, chats);
+        } else if (backupChats.length > 0) {
+          chats = backupChats;
+          await fetch("/api/chats", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ chats: slimChats(chats) }),
+          }).catch(() => {});
         } else {
           const localChats = loadChats();
           if (localChats.length > 0) {
             chats = localChats;
+            saveUserLocalBackup(user.id, chats);
             await fetch("/api/chats", {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
@@ -331,8 +363,12 @@
             chats = [];
           }
         }
+      } else if (backupChats.length > 0) {
+        chats = backupChats;
       }
-    } catch {}
+    } catch {
+      if (backupChats.length > 0) chats = backupChats;
+    }
 
     activeId = chats.some((c) => c.id === activeId) ? activeId : chats[0]?.id || null;
     renderList();

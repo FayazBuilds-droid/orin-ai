@@ -311,7 +311,7 @@ app.get("/api/health", (req, res) => {
 
 app.get("/api/config", (req, res) => {
   const availableProviders = getAvailableProviders();
-  const user = auth.getUserFromRequest(req);
+  const user = auth.getUserFromRequest(req, res);
   res.json({
     hasKey: availableProviders.length > 0,
     googleClientId: GOOGLE_CLIENT_ID,
@@ -321,14 +321,14 @@ app.get("/api/config", (req, res) => {
 
 // ---------- Auth Routes ----------
 app.get("/api/auth/me", (req, res) => {
-  const user = auth.getUserFromRequest(req);
+  const user = auth.getUserFromRequest(req, res);
   res.json({ user: auth.publicUser(user) });
 });
 
 app.post("/api/auth/signup", (req, res) => {
   try {
     const user = auth.createEmailUser(req.body || {});
-    auth.setSessionCookie(req, res, user.id);
+    auth.setSessionCookie(req, res, user);
     res.status(201).json({ user: auth.publicUser(user) });
   } catch (e) {
     res.status(400).json({ error: e.message || "Could not create account." });
@@ -338,7 +338,7 @@ app.post("/api/auth/signup", (req, res) => {
 app.post("/api/auth/login", (req, res) => {
   try {
     const user = auth.loginEmailUser(req.body || {});
-    auth.setSessionCookie(req, res, user.id);
+    auth.setSessionCookie(req, res, user);
     res.json({ user: auth.publicUser(user) });
   } catch (e) {
     res.status(401).json({ error: e.message || "Invalid email or password." });
@@ -349,7 +349,7 @@ app.post("/api/auth/google", async (req, res) => {
   try {
     const info = await auth.verifyGoogleCredential(req.body?.credential, GOOGLE_CLIENT_ID);
     const user = auth.upsertGoogleUser(info);
-    auth.setSessionCookie(req, res, user.id);
+    auth.setSessionCookie(req, res, user);
     res.json({ user: auth.publicUser(user) });
   } catch (e) {
     res.status(401).json({ error: e.message || "Google sign-in failed." });
@@ -381,7 +381,7 @@ app.put("/api/chats", auth.requireAuth, (req, res) => {
 });
 
 app.post("/api/chat", async (req, res) => {
-  const user = auth.getUserFromRequest(req);
+  const user = auth.getUserFromRequest(req, res);
   if (!user) {
     return res.status(401).json({ error: "Please sign in to chat with Orin." });
   }

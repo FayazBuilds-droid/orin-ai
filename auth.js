@@ -7,7 +7,7 @@ const CHATS_DIR = path.join(DATA_DIR, "chats");
 const USERS_FILE = path.join(DATA_DIR, "users.json");
 const SECRET_FILE = path.join(DATA_DIR, ".session_secret");
 const COOKIE_NAME = "orin_session";
-const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 90; // 90 days (rolling refresh!)
 
 function ensureDirs() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -97,8 +97,23 @@ function isHttpsRequest(req) {
   return req.secure || req.headers["x-forwarded-proto"] === "https";
 }
 
-function setSessionCookie(req, res, userId) {
-  const token = signToken({ uid: userId, exp: Date.now() + SESSION_TTL_MS });
+function setSessionCookie(req, res, userOrId) {
+  const userObj =
+    typeof userOrId === "object" && userOrId
+      ? userOrId
+      : loadUsers().find((u) => u.id === userOrId);
+  const payload = {
+    uid: userObj ? userObj.id : String(userOrId),
+    iat: Date.now(),
+    exp: Date.now() + SESSION_TTL_MS,
+  };
+  if (userObj) {
+    payload.name = String(userObj.name || "").slice(0, 80);
+    payload.email = String(userObj.email || "").slice(0, 120);
+    payload.picture = typeof userObj.picture === "string" ? userObj.picture.slice(0, 300) : "";
+    payload.provider = String(userObj.provider || "email");
+  }
+  const token = signToken(payload);
   const parts = [
     `${COOKIE_NAME}=${encodeURIComponent(token)}`,
     "Path=/",
@@ -164,17 +179,43 @@ function safeId(prefix) {
   return `${prefix}_${crypto.randomBytes(10).toString("hex")}`;
 }
 
-function getUserFromRequest(req) {
+function getUserFromRequest(req, res) {
   const cookies = parseCookies(req.headers.cookie || "");
   const session = verifyToken(cookies[COOKIE_NAME]);
   if (!session) return null;
+
   const users = loadUsers();
-  const user = users.find((u) => u.id === session.uid);
+  let user = users.find((u) => u.id === session.uid);
+
+  // If server restarted/redeployed on ephemeral hosting (e.g. Render free tier),
+  // rehydrate the verified user from the HMAC-signed session cookie so they stay logged in!
+  if (!user && session.email) {
+    user = {
+      id: String(session.uid),
+      name: String(session.name || session.email.split("@")[0]).slice(0, 80),
+      email: String(session.email).toLowerCase(),
+      picture: typeof session.picture === "string" ? session.picture : "",
+      provider: String(session.provider || "google"),
+      createdAt: session.iat || Date.now(),
+      lastLoginAt: Date.now(),
+    };
+    users.push(user);
+    saveUsers(users);
+  }
+
+  // Rolling refresh: extend cookie automatically when older than 1 day
+  if (user && res && !res.headersSent) {
+    const ageMs = Date.now() - (session.iat || 0);
+    if (ageMs > 1000 * 60 * 60 * 24) {
+      setSessionCookie(req, res, user);
+    }
+  }
+
   return user || null;
 }
 
 function requireAuth(req, res, next) {
-  const user = getUserFromRequest(req);
+  const user = getUserFromRequest(req, res);
   if (!user) {
     return res.status(401).json({ error: "Please sign in to continue." });
   }
