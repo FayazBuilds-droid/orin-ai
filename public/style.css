@@ -1421,8 +1421,7 @@ tr:last-child td {
   pointer-events: none;
 }
 .send-btn.icon-circle:active {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 var(--a-dark);
+  filter: brightness(0.95);
 }
 .send-btn.icon-circle.stop {
   background: linear-gradient(135deg, #e11d48, #f43f5e);

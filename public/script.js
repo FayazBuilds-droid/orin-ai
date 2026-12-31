@@ -1229,26 +1229,64 @@
     setStatus(b ? "busy" : serverConfig.hasKey ? "ok" : "warn", b ? "Thinking..." : serverConfig.hasKey ? "Ready" : "API key needed");
   }
 
+  let activeChatForStream = null;
+  let activeStreamText = "";
+  let activeStreamThought = "";
+  let streamIdleTimer = null;
+
   function stopCurrentGeneration() {
+    const mySeq = streamSeq;
     streamSeq++;
+    clearTimeout(streamIdleTimer);
+    streamIdleTimer = null;
+
+    // 1. Immediately unlock UI & turn red Stop back into gold Arrow
+    setBusy(false);
+
+    // 2. Capture refs and clear immediately
     const myCtrl = ctrl;
     const myReader = activeReader;
+    const targetChat = activeChatForStream;
+    const partialText = activeStreamText;
+    const partialThought = activeStreamThought;
     ctrl = null;
     activeReader = null;
-    if (myReader) {
-      try { myReader.cancel(); } catch {}
-    }
-    if (myCtrl) {
-      try { myCtrl.abort(); } catch {}
-    }
-    stopAllAudio();
-    resetActiveSpeechBtn();
-    setBusy(false);
+    activeChatForStream = null;
+    activeStreamText = "";
+    activeStreamThought = "";
+
+    // 3. Cancel upstream fetch & stream reader cleanly (never throw)
+    try { myCtrl?.abort(); } catch {}
+    try {
+      const cp = myReader?.cancel?.();
+      if (cp && typeof cp.catch === "function") cp.catch(() => {});
+    } catch {}
+
+    // 4. Stop any voice/TTS audio safely
+    try { stopAllAudio(); } catch {}
+    try { resetActiveSpeechBtn(); } catch {}
+
+    // 5. Clean DOM immediately and keep partial reply if any text arrived
     document.querySelectorAll(".msg.streaming").forEach((el) => el.classList.remove("streaming"));
     document.querySelectorAll(".gen-img-loading").forEach((el) => {
       const r = el.closest(".msg-row");
       if (r) r.remove();
     });
+
+    if (targetChat && partialText && mySeq >= 0) {
+      targetChat.messages.push({
+        role: "assistant",
+        content: partialText,
+        thought: partialThought || undefined,
+        ts: Date.now(),
+      });
+      targetChat.updatedAt = Date.now();
+      saveChats();
+      renderList();
+      renderChat();
+    } else if (targetChat) {
+      renderChat();
+    }
   }
 
   function makeAutoTitle(text, atts) {
@@ -1263,13 +1301,13 @@
     if (!t || /^(how|what|why|when|where|can you explain|explain|tell me about)\b/.test(t)) {
       return false;
     }
-    return (
-      /\b(create|generate|make|draw|paint|design|render|give me|show me)\s+(a|an|me\s+a|me\s+an|the|some)?\s*(photo|image|pic|picture|wallpaper|logo|illustration|art|artwork|portrait|poster|icon|drawing|sketch)\b/.test(t) ||
-      /\b(photo|image|pic|picture|wallpaper|chithram)\s+(undakku|undaakku|create|generate|make|thaa|tharu|varakku|venam)\b/.test(t) ||
-      /^(photo|image|picture|wallpaper|drawing|sketch)\s+of\b/.test(t) ||
-      /^(draw|paint|sketch|generate image|create image|create photo|make image|make photo)\b/.test(t) ||
-      /(ഫോട്ടോ|ചിത്രം|ഇമേജ്).*(ഉണ്ടാക്ക|വര|തര|വേണം)/.test(t)
-    );
+    const hasAction = /\b(create|generate|make|draw|paint|design|render|produce|build|give me|show me|undakku|undaakku|varakku|thaa|tharu|venam)\b/.test(t);
+    const hasMedia = /\b(a?photo|a?image|a?pic|a?picture|wallpaper|logo|illustration|artwork|portrait|poster|sketch|drawing|chithram)\b/.test(t);
+    if (hasAction && hasMedia) return true;
+    if (/^(photo|image|picture|wallpaper|drawing|sketch)\s+of\b/.test(t)) return true;
+    if (/^(draw|paint|sketch)\b/.test(t)) return true;
+    if (/(ഫോട്ടോ|ചിത്രം|ഇമേജ്).*(ഉണ്ടാക്ക|വര|തര|വേണം)/.test(t)) return true;
+    return false;
   }
 
   async function generateImageInChat(c, promptText) {
@@ -1452,7 +1490,18 @@
     const mySeq = ++streamSeq;
     const myCtrl = new AbortController();
     ctrl = myCtrl;
+    activeChatForStream = c;
+    activeStreamText = "";
+    activeStreamThought = "";
     setBusy(true);
+
+    const resetIdleTimer = () => {
+      clearTimeout(streamIdleTimer);
+      streamIdleTimer = setTimeout(() => {
+        if (mySeq === streamSeq) stopCurrentGeneration();
+      }, 28000);
+    };
+    resetIdleTimer();
 
     const payloadMessages = c.messages
       .filter((m) => !m.error && (m.role === "user" || m.role === "assistant"))
@@ -1513,10 +1562,12 @@
             errMsg = obj.error;
           } else if (obj.thought) {
             thought += obj.thought;
+            activeStreamThought = thought;
             thoughtBox.hidden = false;
             thoughtBody.textContent = thought;
           } else if (obj.t) {
             full += obj.t;
+            activeStreamText = full;
             contentEl.innerHTML = window.renderMarkdown(full);
             scrollToBottom(false);
           }
@@ -1527,6 +1578,7 @@
         if (mySeq !== streamSeq || myCtrl.signal.aborted) break;
         const { done, value } = await reader.read();
         if (done || mySeq !== streamSeq || myCtrl.signal.aborted) break;
+        resetIdleTimer();
         buf += dec.decode(value, { stream: true });
         const frames = buf.split(/\r?\n\r?\n/);
         buf = frames.pop() || "";
@@ -1539,13 +1591,19 @@
       }
     } finally {
       if (mySeq === streamSeq) {
+        clearTimeout(streamIdleTimer);
+        streamIdleTimer = null;
         ctrl = null;
         activeReader = null;
+        activeChatForStream = null;
+        activeStreamText = "";
+        activeStreamThought = "";
         setBusy(false);
       }
     }
 
-    const wasStopped = mySeq !== streamSeq || myCtrl.signal.aborted;
+    // If Stop was already pressed, stopCurrentGeneration() already saved & rendered!
+    if (mySeq !== streamSeq || myCtrl.signal.aborted) return;
     bubble.classList.remove("streaming");
 
     if (errMsg && !full) {
@@ -1567,7 +1625,7 @@
     renderList();
     renderChat();
 
-    if (!wasStopped && full && ((voiceModeActive && !voiceSpeakerMuted) || (!voiceModeActive && settings.autoSpeak))) {
+    if (full && ((voiceModeActive && !voiceSpeakerMuted) || (!voiceModeActive && settings.autoSpeak))) {
       speakReplyText(
         full,
         () => {
@@ -1578,7 +1636,7 @@
         undefined,
         false
       );
-    } else if (!wasStopped && voiceModeActive && !voicePaused) {
+    } else if (voiceModeActive && !voicePaused) {
       setTimeout(() => startVoiceTurnListening(), 250);
     }
   }
