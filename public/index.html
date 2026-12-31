@@ -331,7 +331,23 @@
     <div class="voice-top">
       <span class="voice-brand">Orin AI · Voice</span>
       <div class="voice-top-right">
-        <button id="voiceLangBtn" type="button" class="voice-lang-btn" title="Switch voice input language">ML / EN</button>
+        <select id="voiceLangSelect" class="voice-lang-select" aria-label="Voice language">
+          <option value="ml-IN">Malayalam</option>
+          <option value="en-IN">English</option>
+          <option value="hi-IN">Hindi</option>
+          <option value="ta-IN">Tamil</option>
+          <option value="ar-SA">Arabic</option>
+          <option value="kn-IN">Kannada</option>
+          <option value="te-IN">Telugu</option>
+          <option value="es-ES">Spanish</option>
+          <option value="fr-FR">French</option>
+          <option value="de-DE">German</option>
+          <option value="ja-JP">Japanese</option>
+          <option value="ko-KR">Korean</option>
+          <option value="zh-CN">Chinese</option>
+          <option value="pt-BR">Portuguese</option>
+          <option value="ru-RU">Russian</option>
+        </select>
         <button id="closeVoiceTopBtn" class="icon-btn" aria-label="Close voice mode">×</button>
       </div>
     </div>
@@ -343,16 +359,22 @@
           <img src="orin-logo.jpg" alt="Orin AI" />
         </div>
       </div>
-      <div class="voice-state" id="voiceState">Tap to start speaking</div>
-      <p class="voice-caption" id="voiceCaption"></p>
+      <div class="voice-state" id="voiceState">Listening…</div>
+      <p class="voice-caption" id="voiceCaption" hidden></p>
     </div>
     <div class="voice-controls">
-      <button type="button" id="voiceToggleBtn" class="voice-ctrl main" title="Pause / Resume / Interrupt" aria-label="Toggle listening">
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3M8 22h8"/></svg>
-      </button>
-      <button type="button" id="voiceEndBtn" class="voice-ctrl end" title="End voice conversation" aria-label="End voice conversation">
-        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-      </button>
+      <div class="voice-ctrl-wrap">
+        <button type="button" id="voiceToggleBtn" class="voice-ctrl main" title="Turn microphone on or off" aria-label="Toggle microphone">
+          <svg id="voiceMicIcon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3M8 22h8"/></svg>
+        </button>
+        <span class="voice-ctrl-lbl" id="voiceMicLbl">Mic On</span>
+      </div>
+      <div class="voice-ctrl-wrap">
+        <button type="button" id="voiceEndBtn" class="voice-ctrl end" title="End voice conversation" aria-label="End voice conversation">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+        <span class="voice-ctrl-lbl">End</span>
+      </div>
     </div>
   </div>
 

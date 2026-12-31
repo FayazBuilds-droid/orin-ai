@@ -31,7 +31,9 @@
   const voiceState = $("#voiceState");
   const voiceCaption = $("#voiceCaption");
   const voiceToggleBtn = $("#voiceToggleBtn");
-  const voiceLangBtn = $("#voiceLangBtn");
+  const voiceMicIcon = $("#voiceMicIcon");
+  const voiceMicLbl = $("#voiceMicLbl");
+  const voiceLangSelect = $("#voiceLangSelect");
   const voiceEndBtn = $("#voiceEndBtn");
   const closeVoiceTopBtn = $("#closeVoiceTopBtn");
   const dropOverlay = $("#dropOverlay");
@@ -1596,24 +1598,37 @@
     };
   }
 
-  let activeAudio = null;
+  // Single reusable Audio element unlocked directly inside user tap gesture
+  // so mobile Safari (iOS) & Chrome (Android) allow async TTS playback!
+  const sharedAudio = new Audio();
+  sharedAudio.preload = "auto";
+  let audioUnlocked = false;
   let activeAudioUrl = null;
   let ttsReqCtrl = null;
+
+  function unlockAudio() {
+    if (audioUnlocked) return;
+    try {
+      sharedAudio.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+      const p = sharedAudio.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => { sharedAudio.pause(); sharedAudio.currentTime = 0; audioUnlocked = true; }).catch(() => {});
+      }
+    } catch {}
+  }
 
   function stopAllAudio() {
     if (ttsReqCtrl) {
       try { ttsReqCtrl.abort(); } catch {}
       ttsReqCtrl = null;
     }
-    if (activeAudio) {
-      try {
-        activeAudio.pause();
-        activeAudio.currentTime = 0;
-        activeAudio.onended = null;
-        activeAudio.onerror = null;
-      } catch {}
-      activeAudio = null;
-    }
+    try {
+      sharedAudio.pause();
+      sharedAudio.currentTime = 0;
+      sharedAudio.onplay = null;
+      sharedAudio.onended = null;
+      sharedAudio.onerror = null;
+    } catch {}
     if (activeAudioUrl) {
       try { URL.revokeObjectURL(activeAudioUrl); } catch {}
       activeAudioUrl = null;
@@ -1625,7 +1640,7 @@
 
   function cleanForSpeech(text) {
     return String(text || "")
-      .replace(/```[\s\S]*?```/g, " Code snippet shown on screen. ")
+      .replace(/```[\s\S]*?```/g, " ")
       .replace(/`([^`]+)`/g, "$1")
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
       .replace(/[#*_~>|]/g, " ")
@@ -1634,7 +1649,7 @@
       .slice(0, 850);
   }
 
-  async function speakReplyText(text, onDone) {
+  async function speakReplyText(text, onDone, onStart) {
     stopAllAudio();
     const clean = cleanForSpeech(text);
     if (!clean) {
@@ -1643,19 +1658,19 @@
     }
 
     if (voiceModeActive) {
-      setVoiceUI("thinking", "Preparing voice…", text.slice(0, 320) + (text.length > 320 ? "…" : ""));
+      setVoiceUI("thinking", "Thinking…");
     }
 
-    // Use natural server-side Gemini TTS (with instant Google ml/en MP3 fallback)
     ttsReqCtrl = new AbortController();
     const myCtrl = ttsReqCtrl;
     try {
+      const langCode = (voiceLang || "ml-IN").slice(0, 2).toLowerCase();
       const r = await fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text: clean,
-          lang: voiceLang === "ml-IN" ? "ml" : undefined,
+          lang: langCode,
         }),
         signal: myCtrl.signal,
       });
@@ -1664,36 +1679,38 @@
       if (myCtrl.signal.aborted) return;
 
       activeAudioUrl = URL.createObjectURL(blob);
-      activeAudio = new Audio(activeAudioUrl);
-      activeAudio.onplay = () => {
-        if (voiceModeActive) {
-          setVoiceUI("speaking", "Speaking…", text.slice(0, 320) + (text.length > 320 ? "…" : ""));
-        }
+      sharedAudio.src = activeAudioUrl;
+      sharedAudio.onplay = () => {
+        if (voiceModeActive) setVoiceUI("speaking", "Speaking…");
+        if (onStart) onStart();
       };
-      activeAudio.onended = () => {
+      sharedAudio.onended = () => {
         stopAllAudio();
         if (onDone) onDone();
       };
-      activeAudio.onerror = () => {
+      sharedAudio.onerror = () => {
         stopAllAudio();
         if (onDone) onDone();
       };
-      await activeAudio.play();
+      await sharedAudio.play();
       return;
     } catch (e) {
       if (e?.name === "AbortError") return;
-      // Fallback to browser SpeechSynthesis only if network/TTS failed
       if ("speechSynthesis" in window) {
-        const utter = new SpeechSynthesisUtterance(clean);
-        utter.lang = voiceLang || "en-IN";
-        if (voiceModeActive) {
-          setVoiceUI("speaking", "Speaking…", text.slice(0, 320) + (text.length > 320 ? "…" : ""));
-        }
-        utter.onend = () => { if (onDone) onDone(); };
-        utter.onerror = () => { if (onDone) onDone(); };
-        window.speechSynthesis.speak(utter);
-        return;
+        try {
+          const utter = new SpeechSynthesisUtterance(clean);
+          utter.lang = voiceLang || "ml-IN";
+          utter.onstart = () => {
+            if (voiceModeActive) setVoiceUI("speaking", "Speaking…");
+            if (onStart) onStart();
+          };
+          utter.onend = () => { if (onDone) onDone(); };
+          utter.onerror = () => { if (onDone) onDone(); };
+          window.speechSynthesis.speak(utter);
+          return;
+        } catch {}
       }
+      toast("Could not play audio — check sound/mute");
       if (onDone) onDone();
     } finally {
       if (ttsReqCtrl === myCtrl) ttsReqCtrl = null;
@@ -1709,6 +1726,7 @@
   }
 
   function toggleSpeak(text, btn) {
+    unlockAudio();
     if (activeSpeechBtn === btn) {
       stopAllAudio();
       resetActiveSpeechBtn();
@@ -1719,18 +1737,21 @@
     activeSpeechBtn = btn;
     btn.textContent = "⏳ Loading…";
     btn.classList.add("speaking");
-    speakReplyText(text, () => {
-      if (activeSpeechBtn === btn) resetActiveSpeechBtn();
-    });
-    // Switch label to Stop once audio starts playing (brief check)
-    setTimeout(() => {
-      if (activeSpeechBtn === btn && (activeAudio || window.speechSynthesis?.speaking)) {
-        btn.textContent = "⏹ Stop";
+    speakReplyText(
+      text,
+      () => {
+        if (activeSpeechBtn === btn) resetActiveSpeechBtn();
+      },
+      () => {
+        if (activeSpeechBtn === btn) btn.textContent = "⏹ Stop";
       }
-    }, 350);
+    );
   }
 
-  // ---------- Hands-Free Live Voice Conversation Mode ----------
+  // ---------- Hands-Free Live Voice Conversation Mode (Pure Voice, All Languages) ----------
+  const MIC_ON_SVG = `<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3M8 22h8"/>`;
+  const MIC_OFF_SVG = `<line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23M12 19v3M8 22h8"/>`;
+
   let voiceModeActive = false;
   let voicePaused = false;
   let voiceRec = null;
@@ -1738,28 +1759,25 @@
   let voiceLang = localStorage.getItem("orin_voice_lang") || "ml-IN";
 
   function updateVoiceLangUI() {
-    if (!voiceLangBtn) return;
-    voiceLangBtn.textContent = voiceLang === "ml-IN" ? "ML" : "EN";
-    voiceLangBtn.title =
-      voiceLang === "ml-IN" ? "Listening in Malayalam (tap to switch to English)" : "Listening in English (tap to switch to Malayalam)";
+    if (voiceLangSelect) voiceLangSelect.value = voiceLang;
   }
   updateVoiceLangUI();
 
-  if (voiceLangBtn) {
-    voiceLangBtn.onclick = () => {
-      voiceLang = voiceLang === "ml-IN" ? "en-IN" : "ml-IN";
+  if (voiceLangSelect) {
+    voiceLangSelect.onchange = () => {
+      voiceLang = voiceLangSelect.value || "ml-IN";
       try { localStorage.setItem("orin_voice_lang", voiceLang); } catch {}
-      updateVoiceLangUI();
-      toast(voiceLang === "ml-IN" ? "Voice set to Malayalam" : "Voice set to English");
       if (voiceModeActive && !voicePaused) startVoiceTurnListening();
     };
   }
 
-  function setVoiceUI(mode, label, caption) {
+  function setVoiceUI(mode, label) {
     voiceOrbWrap.className = "voice-orb-wrap " + (mode || "");
     voiceState.textContent = label || "";
-    if (caption !== undefined) voiceCaption.textContent = caption;
+    if (voiceCaption) voiceCaption.hidden = true;
     voiceToggleBtn.classList.toggle("muted", voicePaused);
+    if (voiceMicIcon) voiceMicIcon.innerHTML = voicePaused ? MIC_OFF_SVG : MIC_ON_SVG;
+    if (voiceMicLbl) voiceMicLbl.textContent = voicePaused ? "Mic Off" : "Mic On";
   }
 
   function stopVoiceRec() {
@@ -1773,7 +1791,7 @@
   function startVoiceTurnListening() {
     if (!voiceModeActive || voicePaused) return;
     if (!SpeechRec) {
-      setVoiceUI("", "Voice not supported in this browser", "Try Chrome, Edge, or Safari on phone/desktop.");
+      setVoiceUI("", "Voice not supported in this browser");
       return;
     }
     stopVoiceRec();
@@ -1786,7 +1804,7 @@
     voiceRec.lang = voiceLang;
 
     voiceRec.onstart = () => {
-      setVoiceUI("listening", "Listening…", voiceLang === "ml-IN" ? "മലയാളത്തിൽ സംസാരിക്കൂ…" : "Speak naturally — I'm listening");
+      setVoiceUI("listening", "Listening…");
     };
 
     voiceRec.onresult = (e) => {
@@ -1796,13 +1814,13 @@
       }
       transcript = fullT.trim();
       if (transcript) {
-        setVoiceUI("listening", "Listening…", transcript);
+        setVoiceUI("listening", "Listening…");
         clearTimeout(voiceSilenceTimer);
         voiceSilenceTimer = setTimeout(() => {
           const toSend = transcript;
           stopVoiceRec();
           if (voiceModeActive && toSend) submitVoicePrompt(toSend);
-        }, 1450);
+        }, 1350);
       }
     };
 
@@ -1810,9 +1828,10 @@
       if (!voiceModeActive || voicePaused) return;
       if (err?.error === "not-allowed" || err?.error === "service-not-allowed") {
         voicePaused = true;
-        setVoiceUI("", "Microphone permission needed", "Allow microphone access in your browser and tap the mic button.");
+        setVoiceUI("", "Allow microphone access");
       } else {
-        setVoiceUI("", "Didn't catch that", "Tap the mic button to speak again");
+        // Auto-retry briefly on silence/no-speech for seamless hands-free conversation
+        setVoiceUI("", "Tap Mic On to speak");
       }
     };
 
@@ -1823,14 +1842,14 @@
         transcript = "";
         submitVoicePrompt(toSend);
       } else {
-        setVoiceUI("", "Paused", "Tap the mic button to speak");
+        setVoiceUI("", "Tap Mic On to speak");
       }
     };
 
     try {
       voiceRec.start();
     } catch {
-      setVoiceUI("", "Tap mic to speak", "");
+      setVoiceUI("", "Tap Mic On to speak");
     }
   }
 
@@ -1841,13 +1860,14 @@
       showAuthScreen("", "signup", "Sign up with Google or email to start chatting with Orin!");
       return;
     }
-    setVoiceUI("thinking", "Thinking…", spokenText);
+    setVoiceUI("thinking", "Thinking…");
     inputEl.value = spokenText;
     autoResize();
     send();
   }
 
   function openVoiceMode() {
+    unlockAudio();
     if (!currentUser) {
       showAuthScreen("", "signup", "Sign up or sign in to talk with Orin!");
       return;
@@ -1873,8 +1893,9 @@
   voiceEndBtn.onclick = closeVoiceMode;
   closeVoiceTopBtn.onclick = closeVoiceMode;
   voiceToggleBtn.onclick = () => {
+    unlockAudio();
     if (!voiceModeActive) return;
-    if (activeAudio || ttsReqCtrl || window.speechSynthesis?.speaking) {
+    if (!sharedAudio.paused || ttsReqCtrl || window.speechSynthesis?.speaking) {
       stopAllAudio();
       voicePaused = false;
       startVoiceTurnListening();
@@ -1883,7 +1904,7 @@
     voicePaused = !voicePaused;
     if (voicePaused) {
       stopVoiceRec();
-      setVoiceUI("", "Mic muted", "Tap the mic button to resume");
+      setVoiceUI("", "Mic Off");
     } else {
       startVoiceTurnListening();
     }

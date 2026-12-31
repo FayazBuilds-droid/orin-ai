@@ -525,8 +525,18 @@ function pcmToWavBuffer(pcmBuf, sampleRate = 24000, channels = 1, bitDepth = 16)
   return Buffer.concat([header, pcmBuf]);
 }
 
+const ALLOWED_TTS_LANGS = new Set(["ml", "en", "hi", "ta", "ar", "kn", "te", "es", "fr", "de", "ja", "zh", "pt", "ru", "ko"]);
+
 function detectTtsLang(text) {
   if (/[\u0D00-\u0D7F]/.test(text)) return "ml";
+  if (/[\u0B80-\u0BFF]/.test(text)) return "ta";
+  if (/[\u0900-\u097F]/.test(text)) return "hi";
+  if (/[\u0600-\u06FF]/.test(text)) return "ar";
+  if (/[\u0C80-\u0CFF]/.test(text)) return "kn";
+  if (/[\u0C00-\u0C7F]/.test(text)) return "te";
+  if (/[\u3040-\u30FF]/.test(text)) return "ja";
+  if (/[\uAC00-\uD7AF]/.test(text)) return "ko";
+  if (/[\u4E00-\u9FFF]/.test(text)) return "zh";
   const manglishRe = /\b(njan|enikku|ninakku|ningal|sukham|aanu|entha|enthaan|cheyyam|cheyyu|cheythu|parayoo|parayamo|koode|vendam|venam|undu|und|illa|nanni|avide|ivide|evide|kittum|patti|aakki|aayi|pokam|kandu|sheri|chetta|machane|sughamaano|vishesham|nthaa)\b/i;
   if (manglishRe.test(text)) return "ml";
   return "en";
@@ -546,7 +556,7 @@ function splitTtsChunks(text, maxLen = 170) {
     }
   }
   if (cur) chunks.push(cur);
-  return chunks.slice(0, 6);
+  return chunks.slice(0, 8);
 }
 
 app.post("/api/tts", auth.requireAuth, async (req, res) => {
@@ -555,13 +565,17 @@ app.post("/api/tts", auth.requireAuth, async (req, res) => {
     const text = raw.replace(/\s+/g, " ").trim().slice(0, 900);
     if (!text) return res.status(400).json({ error: "No text provided." });
 
-    const langHint =
-      req.body?.lang === "ml" || req.body?.lang === "en" ? req.body.lang : detectTtsLang(text);
+    const reqLang = typeof req.body?.lang === "string" ? req.body.lang.trim().toLowerCase().slice(0, 2) : "";
+    const detected = detectTtsLang(text);
+    const langHint = ALLOWED_TTS_LANGS.has(reqLang) ? reqLang : detected;
+    // Prefer detected native script language if the user switched UI to English but got Malayalam reply
+    const finalLang = detected !== "en" ? detected : langHint;
 
-    // 1. Try Gemini native studio TTS first (speaks Malayalam, Manglish & English naturally!)
-    if (!isPlaceholderKey(GEMINI_KEY) && text.length <= 650) {
+    // 1. Try fast Google TTS MP3 first when client requests instant mode, or Gemini studio TTS first for rich natural voice
+    const useFast = req.body?.fast === true;
+    if (!useFast && !isPlaceholderKey(GEMINI_KEY) && text.length <= 650) {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const timer = setTimeout(() => ctrl.abort(), 8000);
       try {
         const gRes = await fetch(
           "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
@@ -588,17 +602,17 @@ app.post("/api/tts", auth.requireAuth, async (req, res) => {
           }
         }
       } catch {
-        // Fall through to fast Google TTS fallback
+        // Fall through to fast multi-language MP3 fallback
       } finally {
         clearTimeout(timer);
       }
     }
 
-    // 2. Fast Google TTS fallback (Malayalam / English MP3)
+    // 2. Reliable multi-language MP3 TTS (works instantly in Malayalam, English, Hindi, Tamil, Arabic, etc.)
     const chunks = splitTtsChunks(text, 170);
     const bufs = [];
     for (const chunk of chunks) {
-      const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${langHint}&q=${encodeURIComponent(chunk)}`;
+      const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${finalLang}&q=${encodeURIComponent(chunk)}`;
       const tr = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
       if (!tr.ok) throw new Error("Voice synthesis unavailable.");
       bufs.push(Buffer.from(await tr.arrayBuffer()));
