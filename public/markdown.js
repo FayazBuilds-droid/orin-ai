@@ -97,6 +97,7 @@
     let i = 0;
 
     while (i < lines.length) {
+      const startIdx = i;
       const line = lines[i];
 
       // Blank line
@@ -120,11 +121,13 @@
         continue;
       }
 
-      // Heading
-      const hMatch = line.match(/^(#{1,6})\s+(.+)$/);
+      // Heading (also handles mid-stream heading like "## ")
+      const hMatch = line.match(/^(#{1,6})\s+(.*)$/);
       if (hMatch) {
         const lvl = hMatch[1].length;
-        out.push(`<h${lvl}>${formatInline(hMatch[2].trim())}</h${lvl}>`);
+        if (hMatch[2].trim()) {
+          out.push(`<h${lvl}>${formatInline(hMatch[2].trim())}</h${lvl}>`);
+        }
         i++;
         continue;
       }
@@ -218,6 +221,12 @@
       }
       if (pLines.length) {
         out.push(`<p>${pLines.join("<br />")}</p>`);
+      }
+
+      // Mathematical guarantee: ALWAYS advance i so streaming tokens can NEVER freeze the browser
+      if (i === startIdx) {
+        out.push(`<p>${formatInline(line)}</p>`);
+        i++;
       }
     }
 
