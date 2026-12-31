@@ -1,0 +1,1774 @@
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const chatEl = $("#chat");
+  const inputEl = $("#input");
+  const sendBtn = $("#sendBtn");
+  const sendLabel = $("#sendLabel");
+  const sendIcon = $("#sendIcon");
+  const listEl = $("#chatList");
+  const titleEl = $("#title");
+  const side = $("#side");
+  const backdrop = $("#backdrop");
+  const searchInput = $("#searchInput");
+  const clearSearchBtn = $("#clearSearchBtn");
+  const statusDot = $("#statusDot");
+  const statusText = $("#statusText");
+  const shellEl = $("#shell");
+  const incogBtn = $("#incogBtn");
+  const incogLabel = $("#incogLabel");
+  const incogBanner = $("#incogBanner");
+  const exitIncogBtn = $("#exitIncogBtn");
+  const configBanner = $("#configBanner");
+  const configBannerText = $("#configBannerText");
+  const scrollBtn = $("#scrollBtn");
+  const attachBtn = $("#attachBtn");
+  const fileInput = $("#fileInput");
+  const attachStrip = $("#attachStrip");
+  const micBtn = $("#micBtn");
+  const dropOverlay = $("#dropOverlay");
+  const charCount = $("#charCount");
+  const toastEl = $("#toast");
+
+  // Auth & User elements
+  const userCard = $("#userCard");
+  const userAvatar = $("#userAvatar");
+  const userName = $("#userName");
+  const userEmail = $("#userEmail");
+  const logoutBtn = $("#logoutBtn");
+  const logoutModal = $("#logoutModal");
+  const closeLogoutBtn = $("#closeLogoutBtn");
+  const cancelLogoutBtn = $("#cancelLogoutBtn");
+  const confirmLogoutBtn = $("#confirmLogoutBtn");
+  const headerSignInBtn = $("#headerSignInBtn");
+  const closeAuthBtn = $("#closeAuthBtn");
+  const authOverlay = $("#authOverlay");
+  const authForm = $("#authForm");
+  const authNameField = $("#authNameField");
+  const authName = $("#authName");
+  const authEmail = $("#authEmail");
+  const authPassword = $("#authPassword");
+  const authError = $("#authError");
+  const authSubmitBtn = $("#authSubmitBtn");
+  const authSubtitle = $("#authSubtitle");
+  const googleBtnMount = $("#googleBtnMount");
+  const googleFallbackBtn = $("#googleFallbackBtn");
+  const googleFallbackText = $("#googleFallbackText");
+  const googleSetupNote = $("#googleSetupNote");
+
+  // Settings elements
+  const settingsModal = $("#settingsModal");
+  const providerSelect = $("#providerSelect");
+  const providerHint = $("#providerHint");
+  const modelSelect = $("#modelSelect");
+  const customModelInput = $("#customModelInput");
+  const thinkingField = $("#thinkingField");
+  const thinkingSelect = $("#thinkingSelect");
+  const tempRange = $("#tempRange");
+  const tempVal = $("#tempVal");
+  const sysPromptInput = $("#sysPromptInput");
+  const modeSwitch = $("#modeSwitch");
+  const themeSwatches = $("#themeSwatches");
+  const bgMotionToggle = $("#bgMotionToggle");
+
+  const STARTERS = [
+    { icon: "💡", title: "Explain simply", desc: "Break down a tough topic with analogies", prompt: "Explain how async/await works in JavaScript with a simple real-life analogy and a short example." },
+    { icon: "🛠️", title: "Write & debug code", desc: "Build features or fix tricky errors", prompt: "Write a clean responsive navbar in HTML and CSS with a mobile menu toggle." },
+    { icon: "✍️", title: "Draft & polish", desc: "Emails, captions, resumes, or essays", prompt: "Help me write a concise, professional email applying for a junior developer role." },
+    { icon: "🗣️", title: "Chat in Manglish", desc: "Ask in Malayalam, Manglish, or English", prompt: "Enikku oru study timetable plan cheyyan help cheyyamo? Daily 3 hours available aanu." },
+  ];
+
+  const STORE_CHATS = "maryam_chats_v2";
+  const STORE_ACTIVE = "maryam_active";
+  const STORE_SETTINGS = "maryam_settings";
+
+  let serverConfig = {
+    defaultProvider: "gemini",
+    defaultModel: "gemini-3.6-flash",
+    availableProviders: [],
+    hasKey: false,
+    models: { gemini: [], groq: [] },
+    defaultSystemPrompt: "",
+    googleClientId: "",
+    user: null,
+  };
+
+  let currentUser = null;
+  let authMode = "signup";
+  let pendingPrompt = null;
+  let syncTimer = null;
+  let googleInitialized = false;
+
+  let settings = loadSettings();
+  let chats = [];
+  let activeId = localStorage.getItem(STORE_ACTIVE) || null;
+  let isIncognito = false;
+  let incognitoChat = null;
+  let openMenuChatId = null;
+  let activeCtxMenu = null;
+  let pendingAttachments = [];
+  let ctrl = null;
+  let editingMsgIndex = null;
+  let renamingChatId = null;
+  let searchQuery = "";
+  let toastTimer = null;
+  let recognition = null;
+  let isRecording = false;
+  let activeSpeechBtn = null;
+  let dragDepth = 0;
+
+  // ---------- Storage & Migration ----------
+  function loadSettings() {
+    const defaults = {
+      provider: "",
+      model: "",
+      thinkingLevel: "",
+      temperature: 0.8,
+      systemPrompt: "",
+      theme: "gold",
+      mode: "dark",
+      bgMotion: true,
+    };
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE_SETTINGS) || "{}");
+      const merged = { ...defaults, ...saved };
+      if (merged.theme === "cosmic") merged.theme = "gold";
+      return merged;
+    } catch {
+      return defaults;
+    }
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(STORE_SETTINGS, JSON.stringify(settings));
+    } catch {}
+  }
+
+  function loadChats() {
+    try {
+      const v2 = localStorage.getItem(STORE_CHATS);
+      if (v2) return JSON.parse(v2);
+      // Migrate from v1
+      const v1 = JSON.parse(localStorage.getItem("maryam_chats") || "[]");
+      if (Array.isArray(v1) && v1.length) {
+        return v1.map((c) => ({
+          id: String(c.id || Date.now() + Math.random()),
+          title: c.title || "New chat",
+          pinned: false,
+          createdAt: Number(c.id) || Date.now(),
+          updatedAt: Number(c.id) || Date.now(),
+          messages: Array.isArray(c.messages)
+            ? c.messages.map((m) => ({
+                role: m.role,
+                content: m.content || "",
+                ts: Number(c.id) || Date.now(),
+              }))
+            : [],
+        }));
+      }
+    } catch {}
+    return [];
+  }
+
+  function saveChats() {
+    if (isIncognito) return; // Never save incognito chats!
+    if (currentUser) {
+      try {
+        localStorage.setItem(STORE_ACTIVE, activeId || "");
+      } catch {}
+      scheduleCloudSync();
+      return;
+    }
+    try {
+      // Strip huge base64 binary payloads if storage approaches quota
+      localStorage.setItem(STORE_CHATS, JSON.stringify(chats));
+      localStorage.setItem(STORE_ACTIVE, activeId || "");
+    } catch {
+      try {
+        const slim = slimChats(chats);
+        localStorage.setItem(STORE_CHATS, JSON.stringify(slim));
+        localStorage.setItem(STORE_ACTIVE, activeId || "");
+      } catch {
+        toast("Storage is full — older chats may not persist.");
+      }
+    }
+  }
+
+  function slimChats(list) {
+    return list.map((c) => ({
+      ...c,
+      messages: (c.messages || []).map((m) => ({
+        ...m,
+        attachments: m.attachments
+          ? m.attachments.map((a) => ({
+              name: a.name,
+              mimeType: a.mimeType,
+              kind: a.kind,
+              size: a.size,
+            }))
+          : undefined,
+      })),
+    }));
+  }
+
+  function scheduleCloudSync() {
+    if (!currentUser) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/chats", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chats: slimChats(chats) }),
+        });
+        if (res.status === 401) showAuthScreen("Your session expired. Please sign in again.");
+      } catch {}
+    }, 350);
+  }
+
+  // ---------- Auth Flow ----------
+  function setAuthMode(mode) {
+    authMode = mode === "signup" ? "signup" : "login";
+    document.querySelectorAll(".auth-tab").forEach((t) => {
+      const on = t.dataset.authMode === authMode;
+      t.classList.toggle("active", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    const isSignup = authMode === "signup";
+    authNameField.hidden = !isSignup;
+    authName.required = isSignup;
+    authPassword.autocomplete = isSignup ? "new-password" : "current-password";
+    authSubmitBtn.textContent = isSignup ? "Create account" : "Sign in";
+    authSubtitle.textContent = isSignup
+      ? "Create your private account to chat with Maryam"
+      : "Sign in to access your private Maryam AI chats";
+    if (googleFallbackText) {
+      googleFallbackText.textContent = isSignup ? "Sign up with Google" : "Continue with Google";
+    }
+    showAuthError("");
+  }
+
+  function showAuthError(msg) {
+    if (!msg) {
+      authError.hidden = true;
+      authError.textContent = "";
+    } else {
+      authError.hidden = false;
+      authError.textContent = msg;
+    }
+  }
+
+  function renderUserCard() {
+    if (!currentUser) {
+      userCard.hidden = true;
+      if (headerSignInBtn) headerSignInBtn.hidden = false;
+      return;
+    }
+    userCard.hidden = false;
+    if (headerSignInBtn) headerSignInBtn.hidden = true;
+    userName.textContent = currentUser.name || "User";
+    userEmail.textContent = currentUser.email || "";
+    if (currentUser.picture) {
+      userAvatar.innerHTML = "";
+      const img = document.createElement("img");
+      img.src = currentUser.picture;
+      img.alt = currentUser.name || "Profile";
+      img.referrerPolicy = "no-referrer";
+      img.onerror = () => {
+        userAvatar.textContent = (currentUser.name || "U").charAt(0).toUpperCase();
+      };
+      userAvatar.appendChild(img);
+    } else {
+      userAvatar.textContent = (currentUser.name || currentUser.email || "U").charAt(0).toUpperCase();
+    }
+  }
+
+  function showAuthScreen(errMsg = "", preferredMode = "signup", customSubtitle = "") {
+    if (errMsg && currentUser) {
+      currentUser = null;
+      renderUserCard();
+    }
+    setAuthMode(preferredMode);
+    if (customSubtitle) authSubtitle.textContent = customSubtitle;
+    if (errMsg) showAuthError(errMsg);
+    authOverlay.hidden = false;
+    setupGoogleButton();
+  }
+
+  function closeAuthScreen() {
+    authOverlay.hidden = true;
+    showAuthError("");
+  }
+
+  async function onAuthenticated(user) {
+    currentUser = user;
+    authOverlay.hidden = true;
+    showAuthError("");
+    authPassword.value = "";
+    renderUserCard();
+
+    // Load per-user chats from server; if empty and localStorage has legacy chats, import them once
+    try {
+      const res = await fetch("/api/chats");
+      if (res.ok) {
+        const data = await res.json();
+        const serverChats = Array.isArray(data.chats) ? data.chats : [];
+        if (serverChats.length > 0) {
+          chats = serverChats;
+        } else {
+          const localChats = loadChats();
+          if (localChats.length > 0) {
+            chats = localChats;
+            await fetch("/api/chats", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ chats: slimChats(chats) }),
+            }).catch(() => {});
+          } else {
+            chats = [];
+          }
+        }
+      }
+    } catch {}
+
+    activeId = chats.some((c) => c.id === activeId) ? activeId : chats[0]?.id || null;
+    renderList();
+    renderChat();
+    toast(`Welcome, ${user.name || user.email}!`);
+
+    // Auto-send the question the guest typed before signing in/up!
+    if (pendingPrompt) {
+      const queued = pendingPrompt;
+      pendingPrompt = null;
+      inputEl.value = queued.text || "";
+      pendingAttachments = Array.isArray(queued.attachments) ? queued.attachments : [];
+      renderAttachments();
+      autoResize();
+      setTimeout(() => send(), 80);
+    }
+  }
+
+  function setupGoogleButton() {
+    const clientId = (serverConfig.googleClientId || "").trim();
+    if (!clientId) {
+      googleBtnMount.innerHTML = "";
+      googleFallbackBtn.hidden = false;
+      googleSetupNote.hidden = false;
+      return;
+    }
+
+    googleSetupNote.hidden = true;
+    let tries = 0;
+    const tryInit = () => {
+      if (window.google?.accounts?.id) {
+        googleFallbackBtn.hidden = true;
+        if (!googleInitialized) {
+          window.google.accounts.id.initialize({
+            client_id: clientId,
+            callback: handleGoogleCredential,
+            auto_select: false,
+            cancel_on_tap_outside: true,
+          });
+          googleInitialized = true;
+        }
+        googleBtnMount.innerHTML = "";
+        window.google.accounts.id.renderButton(googleBtnMount, {
+          theme: "filled_black",
+          size: "large",
+          shape: "pill",
+          text: authMode === "signup" ? "signup_with" : "continue_with",
+          width: 340,
+        });
+      } else if (tries++ < 25) {
+        setTimeout(tryInit, 160);
+      } else {
+        googleFallbackBtn.hidden = false;
+      }
+    };
+    tryInit();
+  }
+
+  async function handleGoogleCredential(response) {
+    if (!response?.credential) {
+      showAuthError("Google sign-in did not return a credential.");
+      return;
+    }
+    showAuthError("");
+    try {
+      const r = await fetch("/api/auth/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential: response.credential }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        showAuthError(data.error || "Google sign-in failed.");
+        return;
+      }
+      await onAuthenticated(data.user);
+    } catch {
+      showAuthError("Could not reach the server. Please try again.");
+    }
+  }
+
+  googleFallbackBtn.onclick = () => {
+    const clientId = (serverConfig.googleClientId || "").trim();
+    if (!clientId) {
+      showAuthError("Add your GOOGLE_CLIENT_ID in .env and restart the server to turn on Google Sign-In. Email sign-up works right now!");
+      return;
+    }
+    setupGoogleButton();
+  };
+
+  document.querySelectorAll(".auth-tab").forEach((tab) => {
+    tab.onclick = () => {
+      setAuthMode(tab.dataset.authMode);
+      if (serverConfig.googleClientId) setupGoogleButton();
+    };
+  });
+
+  authForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showAuthError("");
+    authSubmitBtn.disabled = true;
+    const isSignup = authMode === "signup";
+    const endpoint = isSignup ? "/api/auth/signup" : "/api/auth/login";
+    const payload = isSignup
+      ? { name: authName.value.trim(), email: authEmail.value.trim(), password: authPassword.value }
+      : { email: authEmail.value.trim(), password: authPassword.value };
+
+    try {
+      const r = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        showAuthError(data.error || "Authentication failed.");
+        return;
+      }
+      await onAuthenticated(data.user);
+    } catch {
+      showAuthError("Could not reach the server. Please try again.");
+    } finally {
+      authSubmitBtn.disabled = false;
+    }
+  });
+
+  function openLogoutModal() {
+    logoutModal.hidden = false;
+  }
+
+  function closeLogoutModal() {
+    logoutModal.hidden = true;
+  }
+
+  logoutBtn.onclick = openLogoutModal;
+  closeLogoutBtn.onclick = closeLogoutModal;
+  cancelLogoutBtn.onclick = closeLogoutModal;
+  logoutModal.addEventListener("click", (e) => {
+    if (e.target === logoutModal) closeLogoutModal();
+  });
+
+  confirmLogoutBtn.onclick = async () => {
+    closeLogoutModal();
+    if (ctrl) ctrl.abort();
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {}
+    if (window.google?.accounts?.id) {
+      try { window.google.accounts.id.disableAutoSelect(); } catch {}
+    }
+    currentUser = null;
+    pendingPrompt = null;
+    isIncognito = false;
+    incognitoChat = null;
+    closeCtxMenu();
+    shellEl.classList.remove("incognito");
+    incogBtn.classList.remove("active");
+    incogBtn.setAttribute("aria-pressed", "false");
+    incogLabel.textContent = "Incognito";
+    incogBanner.hidden = true;
+    chats = [];
+    activeId = null;
+    pendingAttachments = [];
+    renderUserCard();
+    renderAttachments();
+    renderList();
+    renderChat();
+    closeMobileSidebar();
+    toast("Signed out");
+  };
+
+  headerSignInBtn.onclick = () => showAuthScreen("", "login");
+  closeAuthBtn.onclick = closeAuthScreen;
+  authOverlay.addEventListener("click", (e) => {
+    if (e.target === authOverlay) closeAuthScreen();
+  });
+
+  const activeChat = () =>
+    isIncognito ? incognitoChat : chats.find((c) => c.id === activeId) || null;
+  const effectiveProvider = () => settings.provider || serverConfig.defaultProvider || "gemini";
+  const effectiveModel = () => {
+    if (settings.model) return settings.model;
+    const p = effectiveProvider();
+    if (p === serverConfig.defaultProvider && serverConfig.defaultModel) return serverConfig.defaultModel;
+    return serverConfig.models?.[p]?.[0]?.id || (p === "gemini" ? "gemini-3.6-flash" : "openai/gpt-oss-120b");
+  };
+
+  function toast(msg, ms = 2600) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms);
+  }
+
+  function formatTime(ts) {
+    if (!ts) return "";
+    return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes) return "";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function setStatus(mode, text) {
+    statusDot.className = "dot" + (mode === "busy" ? " busy" : mode === "warn" ? " warn" : "");
+    statusText.textContent = text;
+  }
+
+  function applyAppearance() {
+    const theme = settings.theme || "gold";
+    const mode = settings.mode === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute("data-mode", mode);
+    window.setAccent?.(theme);
+    window.setBgMode?.(mode);
+    window.setBgMotion?.(settings.bgMotion !== false);
+  }
+
+  function setIncognito(on) {
+    if (ctrl) {
+      toast("Stop the current reply before switching mode.");
+      return;
+    }
+    isIncognito = !!on;
+    shellEl.classList.toggle("incognito", isIncognito);
+    incogBtn.classList.toggle("active", isIncognito);
+    incogBtn.setAttribute("aria-pressed", isIncognito ? "true" : "false");
+    incogLabel.textContent = isIncognito ? "Incognito ON" : "Incognito";
+    incogBanner.hidden = !isIncognito;
+
+    if (isIncognito) {
+      incognitoChat = {
+        id: "incognito",
+        title: "Incognito chat",
+        messages: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      toast("Incognito mode on — chat won't be saved");
+    } else {
+      incognitoChat = null;
+      toast("Incognito mode off");
+    }
+    editingMsgIndex = null;
+    pendingAttachments = [];
+    renderAttachments();
+    renderList();
+    renderChat();
+    inputEl.focus();
+  }
+
+  // ---------- Server Config ----------
+  async function loadConfig() {
+    try {
+      const r = await fetch("/api/config");
+      if (!r.ok) throw new Error("Failed");
+      serverConfig = await r.json();
+      applyAppearance();
+      if (!serverConfig.hasKey) {
+        setStatus("warn", "API key needed");
+        configBannerText.textContent =
+          "No API key configured yet. Add GEMINI_API_KEY or GROQ_API_KEY in .env and restart the server.";
+        configBanner.hidden = false;
+      } else {
+        setStatus("ok", "Ready");
+        configBanner.hidden = true;
+      }
+
+      if (serverConfig.user) {
+        await onAuthenticated(serverConfig.user);
+      } else {
+        // Show the Welcome to Maryam AI intro first — ask for sign-up when sending a message!
+        currentUser = null;
+        renderUserCard();
+        authOverlay.hidden = true;
+      }
+    } catch {
+      setStatus("warn", "Server offline");
+    }
+  }
+
+  function closeCtxMenu() {
+    if (activeCtxMenu) {
+      activeCtxMenu.remove();
+      activeCtxMenu = null;
+    }
+    if (openMenuChatId) {
+      openMenuChatId = null;
+      listEl.querySelectorAll(".item.menu-open").forEach((el) => el.classList.remove("menu-open"));
+    }
+  }
+
+  function openCtxMenu(c, anchorBtn, rowEl) {
+    const alreadyOpen = openMenuChatId === c.id;
+    closeCtxMenu();
+    if (alreadyOpen) return;
+
+    openMenuChatId = c.id;
+    rowEl.classList.add("menu-open");
+
+    const menu = document.createElement("div");
+    menu.className = "chat-ctx-menu";
+    menu.setAttribute("role", "menu");
+
+    const addItem = (label, onClick, isDanger = false) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute("role", "menuitem");
+      if (isDanger) btn.className = "danger";
+      btn.innerHTML = label;
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        closeCtxMenu();
+        onClick();
+      };
+      menu.appendChild(btn);
+    };
+
+    addItem(
+      `<span>${c.pinned ? "☆" : "★"}</span><span>${c.pinned ? "Unpin" : "Pin chat"}</span>`,
+      () => {
+        c.pinned = !c.pinned;
+        saveChats();
+        renderList();
+      }
+    );
+    addItem(`<span>✎</span><span>Rename</span>`, () => {
+      renamingChatId = c.id;
+      renderList();
+    });
+    addItem(`<span>↓</span><span>Export (.md)</span>`, () => {
+      const prev = activeId;
+      activeId = c.id;
+      exportChat("md");
+      activeId = prev;
+    });
+
+    const sep = document.createElement("div");
+    sep.className = "sep";
+    menu.appendChild(sep);
+
+    addItem(
+      `<span>🗑</span><span>Delete</span>`,
+      () => {
+        if (ctrl && activeId === c.id) ctrl.abort();
+        chats = chats.filter((x) => x.id !== c.id);
+        if (activeId === c.id) activeId = chats[0]?.id || null;
+        saveChats();
+        renderList();
+        renderChat();
+        toast("Chat deleted");
+      },
+      true
+    );
+
+    document.body.appendChild(menu);
+    const rect = anchorBtn.getBoundingClientRect();
+    const mw = 174;
+    const mh = menu.offsetHeight || 165;
+    let left = rect.right + 6;
+    if (left + mw > window.innerWidth - 8) left = Math.max(8, rect.left - mw + rect.width);
+    let top = rect.top;
+    if (top + mh > window.innerHeight - 10) top = Math.max(8, window.innerHeight - mh - 10);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    activeCtxMenu = menu;
+  }
+
+  document.addEventListener("click", (e) => {
+    if (activeCtxMenu && !e.target.closest(".chat-ctx-menu") && !e.target.closest(".item-dots")) {
+      closeCtxMenu();
+    }
+  });
+  listEl.addEventListener("scroll", closeCtxMenu);
+  function groupLabel(c) {
+    if (c.pinned) return "Pinned";
+    const ts = c.updatedAt || c.createdAt || 0;
+    const now = new Date();
+    const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    if (ts >= startToday) return "Today";
+    if (ts >= startToday - 86400000) return "Yesterday";
+    if (ts >= startToday - 7 * 86400000) return "Previous 7 days";
+    return "Older";
+  }
+
+  function renderList() {
+    listEl.innerHTML = "";
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = chats.filter((c) => {
+      if (!q) return true;
+      if ((c.title || "").toLowerCase().includes(q)) return true;
+      return c.messages.some((m) => (m.content || "").toLowerCase().includes(q));
+    });
+
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="empty-list">${q ? "No matching chats" : "No chats yet — start a conversation!"}</div>`;
+      return;
+    }
+
+    const sorted = [...filtered].sort((a, b) => {
+      if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+
+    let lastGroup = "";
+    sorted.forEach((c) => {
+      const grp = groupLabel(c);
+      if (grp !== lastGroup) {
+        const gl = document.createElement("div");
+        gl.className = "group-label";
+        gl.textContent = grp;
+        listEl.appendChild(gl);
+        lastGroup = grp;
+      }
+
+      const row = document.createElement("div");
+      row.className = "item" + (c.id === activeId ? " on" : "");
+      row.setAttribute("role", "listitem");
+
+      if (renamingChatId === c.id) {
+        const inp = document.createElement("input");
+        inp.className = "item-rename-input";
+        inp.value = c.title || "New chat";
+        const commit = () => {
+          const val = inp.value.trim();
+          if (val) c.title = val.slice(0, 60);
+          renamingChatId = null;
+          saveChats();
+          renderList();
+          if (c.id === activeId) titleEl.textContent = c.title;
+        };
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); commit(); }
+          if (e.key === "Escape") { renamingChatId = null; renderList(); }
+        });
+        inp.addEventListener("blur", commit);
+        row.appendChild(inp);
+        listEl.appendChild(row);
+        setTimeout(() => { inp.focus(); inp.select(); }, 0);
+        return;
+      }
+
+      if (c.pinned) {
+        const pinIcon = document.createElement("span");
+        pinIcon.className = "item-pin";
+        pinIcon.textContent = "📌";
+        row.appendChild(pinIcon);
+      }
+
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "item-title";
+      titleSpan.textContent = c.title || "New chat";
+      titleSpan.title = c.title || "New chat";
+      row.appendChild(titleSpan);
+
+      const dotsBtn = document.createElement("button");
+      dotsBtn.type = "button";
+      dotsBtn.className = "item-dots";
+      dotsBtn.title = "More options";
+      dotsBtn.setAttribute("aria-label", "Chat options");
+      dotsBtn.textContent = "⋯";
+      dotsBtn.onclick = (e) => {
+        e.stopPropagation();
+        openCtxMenu(c, dotsBtn, row);
+      };
+      row.appendChild(dotsBtn);
+
+      row.onclick = () => {
+        if (ctrl) {
+          toast("Stop the current reply before switching chats.");
+          return;
+        }
+        closeCtxMenu();
+        if (isIncognito) {
+          isIncognito = false;
+          incognitoChat = null;
+          shellEl.classList.remove("incognito");
+          incogBtn.classList.remove("active");
+          incogBtn.setAttribute("aria-pressed", "false");
+          incogLabel.textContent = "Incognito";
+          incogBanner.hidden = true;
+        }
+        activeId = c.id;
+        editingMsgIndex = null;
+        saveChats();
+        renderList();
+        renderChat();
+        closeMobileSidebar();
+      };
+      row.ondblclick = () => {
+        renamingChatId = c.id;
+        renderList();
+      };
+
+      listEl.appendChild(row);
+    });
+  }
+
+  function newChat(focusInput = true) {
+    if (ctrl) {
+      toast("Stop the current reply first.");
+      return;
+    }
+    if (isIncognito) {
+      incognitoChat = {
+        id: "incognito",
+        title: "Incognito chat",
+        messages: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      editingMsgIndex = null;
+      pendingAttachments = [];
+      renderAttachments();
+      renderChat();
+      if (focusInput) inputEl.focus();
+      return;
+    }
+    const now = Date.now();
+    const c = {
+      id: String(now),
+      title: "New chat",
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+    };
+    chats.unshift(c);
+    activeId = c.id;
+    editingMsgIndex = null;
+    pendingAttachments = [];
+    renderAttachments();
+    saveChats();
+    renderList();
+    renderChat();
+    closeMobileSidebar();
+    if (focusInput) inputEl.focus();
+  }
+
+  // ---------- Messages Rendering ----------
+  function isNearBottom() {
+    return chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 120;
+  }
+
+  function scrollToBottom(force = false) {
+    if (force || isNearBottom()) {
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+    updateScrollBtn();
+  }
+
+  function updateScrollBtn() {
+    scrollBtn.hidden = isNearBottom() || !activeChat()?.messages.length;
+  }
+
+  chatEl.addEventListener("scroll", updateScrollBtn);
+  scrollBtn.onclick = () => scrollToBottom(true);
+
+  function renderAttachmentNodes(atts) {
+    const wrap = document.createElement("div");
+    wrap.className = "msg-atts";
+    atts.forEach((a) => {
+      if (a.kind === "image" && a.data && a.mimeType) {
+        const img = document.createElement("img");
+        img.className = "msg-att-img";
+        img.src = `data:${a.mimeType};base64,${a.data}`;
+        img.alt = a.name || "attached image";
+        img.onclick = () => window.open(img.src, "_blank", "noopener");
+        wrap.appendChild(img);
+      } else {
+        const chip = document.createElement("div");
+        chip.className = "msg-att-file";
+        chip.textContent = `📎 ${a.name || "file"}${a.size ? ` (${formatBytes(a.size)})` : ""}`;
+        wrap.appendChild(chip);
+      }
+    });
+    return wrap;
+  }
+
+  function buildMessageRow(m, idx, isLast) {
+    const row = document.createElement("div");
+    row.className = `msg-row ${m.role}` + (m.error ? " always-meta" : "");
+    row.dataset.index = String(idx);
+
+    const avatar = document.createElement("div");
+    avatar.className = "avatar " + (m.role === "assistant" ? "ai" : "me");
+    avatar.textContent = m.role === "assistant" ? "M" : "Y";
+
+    const wrap = document.createElement("div");
+    wrap.className = "msg-wrap";
+
+    const bubble = document.createElement("div");
+    bubble.className = `msg ${m.role}` + (m.error ? " error" : "");
+
+    if (editingMsgIndex === idx && m.role === "user") {
+      const editBox = document.createElement("div");
+      editBox.className = "edit-box";
+      const ta = document.createElement("textarea");
+      ta.value = m.content || "";
+      const acts = document.createElement("div");
+      acts.className = "edit-actions";
+      const cancel = document.createElement("button");
+      cancel.className = "ghost-btn";
+      cancel.textContent = "Cancel";
+      cancel.onclick = () => { editingMsgIndex = null; renderChat(); };
+      const submit = document.createElement("button");
+      submit.className = "btn3d";
+      submit.textContent = "Save & resend";
+      submit.onclick = () => {
+        const newText = ta.value.trim();
+        if (!newText) return;
+        const c = activeChat();
+        if (!c) return;
+        c.messages[idx].content = newText;
+        c.messages = c.messages.slice(0, idx + 1);
+        c.updatedAt = Date.now();
+        editingMsgIndex = null;
+        saveChats();
+        renderChat();
+        streamAssistantReply(c);
+      };
+      acts.append(cancel, submit);
+      editBox.append(ta, acts);
+      bubble.appendChild(editBox);
+      wrap.appendChild(bubble);
+      row.append(avatar, wrap);
+      setTimeout(() => ta.focus(), 0);
+      return row;
+    }
+
+    if (m.attachments && m.attachments.length) {
+      bubble.appendChild(renderAttachmentNodes(m.attachments));
+    }
+
+    if (m.role === "user") {
+      const txt = document.createElement("div");
+      txt.textContent = m.content || "";
+      bubble.appendChild(txt);
+    } else {
+      if (m.thought) {
+        const det = document.createElement("details");
+        det.className = "thought-box";
+        const sum = document.createElement("summary");
+        sum.textContent = "Thinking process";
+        const body = document.createElement("div");
+        body.textContent = m.thought;
+        det.append(sum, body);
+        bubble.appendChild(det);
+      }
+      const content = document.createElement("div");
+      content.className = "msg-content";
+      if (m.error) {
+        content.textContent = `⚠️ ${m.content}`;
+      } else {
+        content.innerHTML = window.renderMarkdown(m.content || "");
+      }
+      bubble.appendChild(content);
+    }
+
+    wrap.appendChild(bubble);
+
+    // Action bar
+    const meta = document.createElement("div");
+    meta.className = "msg-meta";
+    if (m.ts) {
+      const time = document.createElement("span");
+      time.className = "msg-time";
+      time.textContent = formatTime(m.ts);
+      meta.appendChild(time);
+    }
+
+    const copyBtn = makeActBtn("Copy", async () => {
+      await navigator.clipboard.writeText(m.content || "").catch(() => {});
+      toast("Copied to clipboard");
+    });
+    meta.appendChild(copyBtn);
+
+    if (m.role === "assistant" && !m.error && m.content) {
+      meta.appendChild(
+        makeActBtn("Speak", (btn) => toggleSpeak(m.content, btn))
+      );
+    }
+
+    if (m.role === "user" && !ctrl) {
+      meta.appendChild(
+        makeActBtn("Edit", () => {
+          editingMsgIndex = idx;
+          renderChat();
+        })
+      );
+    }
+
+    if (isLast && m.role === "assistant" && !ctrl) {
+      meta.appendChild(
+        makeActBtn("Regenerate", () => regenerateLast())
+      );
+    }
+
+    if (!ctrl) {
+      const del = makeActBtn("Delete", () => {
+        const c = activeChat();
+        if (!c) return;
+        c.messages.splice(idx, 1);
+        c.updatedAt = Date.now();
+        saveChats();
+        renderChat();
+      });
+      del.classList.add("danger");
+      meta.appendChild(del);
+    }
+
+    wrap.appendChild(meta);
+    row.append(avatar, wrap);
+    return row;
+  }
+
+  function makeActBtn(label, onClick) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "act-btn";
+    b.textContent = label;
+    b.onclick = () => onClick(b);
+    return b;
+  }
+
+  function renderWelcome() {
+    const hero = document.createElement("div");
+    hero.className = "hello";
+    if (isIncognito) {
+      hero.innerHTML =
+        `<div class="hero-orb">🕵</div>` +
+        `<h2>Incognito Chat</h2>` +
+        `<p>This chat won't be saved to your history or appear in the sidebar.</p>`;
+    } else {
+      hero.innerHTML =
+        `<div class="hero-orb">M</div>` +
+        `<h2>Welcome to Maryam AI</h2>` +
+        `<p>Your smart, friendly AI assistant — ask anything in English, Malayalam, or Manglish.</p>`;
+    }
+    const grid = document.createElement("div");
+    grid.className = "starters";
+    STARTERS.forEach((s) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "starter";
+      btn.innerHTML = `<strong>${s.icon} ${s.title}</strong><span>${s.desc}</span>`;
+      btn.onclick = () => {
+        inputEl.value = s.prompt;
+        autoResize();
+        send();
+      };
+      grid.appendChild(btn);
+    });
+    hero.appendChild(grid);
+    chatEl.appendChild(hero);
+  }
+
+  function renderChat() {
+    const c = activeChat();
+    chatEl.innerHTML = "";
+    titleEl.textContent = c ? c.title : "New chat";
+    if (!c || !c.messages.length) {
+      renderWelcome();
+      updateScrollBtn();
+      return;
+    }
+    c.messages.forEach((m, i) => {
+      chatEl.appendChild(buildMessageRow(m, i, i === c.messages.length - 1));
+    });
+    scrollToBottom(true);
+  }
+
+  // Copy code button delegation
+  chatEl.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-copy-code]");
+    if (!btn) return;
+    const code = btn.closest(".code-block")?.querySelector("code")?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(code);
+      const sp = btn.querySelector("span");
+      if (sp) {
+        const old = sp.textContent;
+        sp.textContent = "Copied!";
+        setTimeout(() => (sp.textContent = old), 1400);
+      }
+      toast("Code copied");
+    } catch {
+      toast("Could not copy code");
+    }
+  });
+
+  // ---------- Streaming Send ----------
+  function setBusy(b) {
+    sendBtn.classList.toggle("stop", b);
+    sendLabel.textContent = b ? "Stop" : "Send";
+    sendIcon.innerHTML = b
+      ? `<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>`
+      : `<path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/>`;
+    window.setThinking?.(b);
+    setStatus(b ? "busy" : serverConfig.hasKey ? "ok" : "warn", b ? "Thinking..." : serverConfig.hasKey ? "Ready" : "API key needed");
+  }
+
+  function makeAutoTitle(text, atts) {
+    const cleaned = (text || "").replace(/\s+/g, " ").trim();
+    if (cleaned) return cleaned.length > 42 ? cleaned.slice(0, 42) + "…" : cleaned;
+    if (atts && atts.length) return atts[0].name || "File analysis";
+    return "New chat";
+  }
+
+  async function send() {
+    if (ctrl) {
+      ctrl.abort();
+      return;
+    }
+    const text = inputEl.value.trim();
+    if (!text && pendingAttachments.length === 0) return;
+
+    // Guest clicked Send: save their question and prompt Google Sign-Up / Sign-In!
+    if (!currentUser) {
+      pendingPrompt = {
+        text,
+        attachments: [...pendingAttachments],
+      };
+      showAuthScreen(
+        "",
+        "signup",
+        "Sign up with Google or email to get Maryam's reply — your question is ready!"
+      );
+      return;
+    }
+
+    let c = activeChat();
+    if (!c) {
+      newChat(false);
+      c = activeChat();
+    }
+
+    const userMsg = {
+      role: "user",
+      content: text,
+      ts: Date.now(),
+      attachments: pendingAttachments.length ? [...pendingAttachments] : undefined,
+    };
+
+    c.messages.push(userMsg);
+    if (!isIncognito && c.messages.length === 1) {
+      c.title = makeAutoTitle(text, userMsg.attachments);
+    }
+    c.updatedAt = Date.now();
+
+    inputEl.value = "";
+    pendingAttachments = [];
+    renderAttachments();
+    autoResize();
+    saveChats();
+    renderList();
+    renderChat();
+
+    await streamAssistantReply(c);
+  }
+
+  function regenerateLast() {
+    if (ctrl) return;
+    const c = activeChat();
+    if (!c || !c.messages.length) return;
+    if (c.messages[c.messages.length - 1].role === "assistant") {
+      c.messages.pop();
+    }
+    if (!c.messages.length) return;
+    saveChats();
+    renderChat();
+    streamAssistantReply(c);
+  }
+
+  async function streamAssistantReply(c) {
+    // Build placeholder row for live streaming
+    const row = document.createElement("div");
+    row.className = "msg-row assistant";
+    const avatar = document.createElement("div");
+    avatar.className = "avatar ai";
+    avatar.textContent = "M";
+    const wrap = document.createElement("div");
+    wrap.className = "msg-wrap";
+    const bubble = document.createElement("div");
+    bubble.className = "msg assistant streaming";
+
+    const thoughtBox = document.createElement("details");
+    thoughtBox.className = "thought-box";
+    thoughtBox.hidden = true;
+    const thoughtSum = document.createElement("summary");
+    thoughtSum.textContent = "Thinking process";
+    const thoughtBody = document.createElement("div");
+    thoughtBox.append(thoughtSum, thoughtBody);
+
+    const contentEl = document.createElement("div");
+    contentEl.className = "msg-content";
+    contentEl.innerHTML = `<div class="typing-dots"><span></span><span></span><span></span></div>`;
+
+    bubble.append(thoughtBox, contentEl);
+    wrap.appendChild(bubble);
+    row.append(avatar, wrap);
+    chatEl.appendChild(row);
+    scrollToBottom(true);
+
+    let full = "";
+    let thought = "";
+    let errMsg = "";
+    ctrl = new AbortController();
+    setBusy(true);
+
+    const payloadMessages = c.messages
+      .filter((m) => !m.error && (m.role === "user" || m.role === "assistant"))
+      .map((m) => ({
+        role: m.role,
+        content: m.content || "",
+        attachments: m.attachments,
+      }));
+
+    try {
+      const r = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: effectiveProvider(),
+          model: effectiveModel(),
+          systemPrompt: settings.systemPrompt || undefined,
+          temperature: settings.temperature,
+          thinkingLevel: settings.thinkingLevel || undefined,
+          messages: payloadMessages,
+        }),
+        signal: ctrl.signal,
+      });
+
+      if (r.status === 401) {
+        row.remove();
+        showAuthScreen("Please sign in to chat with Maryam.");
+        return;
+      }
+      if (!r.ok) {
+        throw new Error(`Server returned HTTP ${r.status}`);
+      }
+
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+
+      const handleEvent = (frame) => {
+        const lines = frame.split(/\r?\n/);
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+          const raw = line.slice(5).trim();
+          if (!raw) continue;
+          let obj;
+          try {
+            obj = JSON.parse(raw);
+          } catch {
+            continue;
+          }
+          if (obj.error) {
+            errMsg = obj.error;
+          } else if (obj.thought) {
+            thought += obj.thought;
+            thoughtBox.hidden = false;
+            thoughtBody.textContent = thought;
+          } else if (obj.t) {
+            full += obj.t;
+            contentEl.innerHTML = window.renderMarkdown(full);
+            scrollToBottom(false);
+          }
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const frames = buf.split(/\r?\n\r?\n/);
+        buf = frames.pop() || "";
+        for (const f of frames) handleEvent(f);
+      }
+      if (buf.trim()) handleEvent(buf);
+    } catch (e) {
+      if (e.name !== "AbortError") {
+        errMsg = e.message || "Could not reach the server. Is Maryam running?";
+      }
+    } finally {
+      ctrl = null;
+      setBusy(false);
+    }
+
+    if (errMsg && !full) {
+      c.messages.push({ role: "assistant", content: errMsg, error: true, ts: Date.now() });
+    } else if (full) {
+      c.messages.push({
+        role: "assistant",
+        content: full,
+        thought: thought || undefined,
+        ts: Date.now(),
+      });
+    } else {
+      // Aborted before any token arrived
+      row.remove();
+      return;
+    }
+
+    c.updatedAt = Date.now();
+    saveChats();
+    renderList();
+    renderChat();
+  }
+
+  // ---------- Attachments ----------
+  const MAX_FILES = 5;
+  const MAX_FILE_BYTES = 10 * 1024 * 1024;
+  const TEXT_EXT_RE = /\.(txt|md|js|ts|jsx|tsx|mjs|cjs|py|java|c|cpp|h|cs|go|rs|php|rb|html|css|scss|json|xml|yaml|yml|csv|sql|sh|bat|ps1|log|example)$/i;
+
+  function renderAttachments() {
+    attachStrip.innerHTML = "";
+    attachStrip.hidden = pendingAttachments.length === 0;
+    pendingAttachments.forEach((a, idx) => {
+      const chip = document.createElement("div");
+      chip.className = "att-chip";
+      if (a.kind === "image" && a.data) {
+        const img = document.createElement("img");
+        img.src = `data:${a.mimeType};base64,${a.data}`;
+        img.alt = a.name;
+        chip.appendChild(img);
+      } else {
+        const ico = document.createElement("span");
+        ico.textContent = a.kind === "pdf" ? "📄" : "📝";
+        chip.appendChild(ico);
+      }
+      const name = document.createElement("span");
+      name.textContent = a.name;
+      name.title = `${a.name} (${formatBytes(a.size)})`;
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.textContent = "×";
+      rm.title = "Remove";
+      rm.onclick = () => {
+        pendingAttachments.splice(idx, 1);
+        renderAttachments();
+      };
+      chip.append(name, rm);
+      attachStrip.appendChild(chip);
+    });
+  }
+
+  function readAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const res = String(fr.result || "");
+        resolve(res.split(",")[1] || "");
+      };
+      fr.onerror = reject;
+      fr.readAsDataURL(file);
+    });
+  }
+
+  function readAsText(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || ""));
+      fr.onerror = reject;
+      fr.readAsText(file);
+    });
+  }
+
+  async function addFiles(fileList) {
+    const files = Array.from(fileList || []);
+    for (const f of files) {
+      if (pendingAttachments.length >= MAX_FILES) {
+        toast(`Maximum ${MAX_FILES} attachments per message.`);
+        break;
+      }
+      if (f.size > MAX_FILE_BYTES) {
+        toast(`"${f.name}" is too large (max 10 MB).`);
+        continue;
+      }
+      try {
+        if (f.type.startsWith("image/")) {
+          const data = await readAsBase64(f);
+          pendingAttachments.push({ name: f.name, mimeType: f.type, kind: "image", size: f.size, data });
+        } else if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
+          const data = await readAsBase64(f);
+          pendingAttachments.push({ name: f.name, mimeType: "application/pdf", kind: "pdf", size: f.size, data });
+        } else if (f.type.startsWith("text/") || TEXT_EXT_RE.test(f.name) || f.type === "application/json") {
+          const textContent = await readAsText(f);
+          pendingAttachments.push({ name: f.name, mimeType: f.type || "text/plain", kind: "text", size: f.size, textContent });
+        } else {
+          toast(`Unsupported file type: ${f.name}`);
+        }
+      } catch {
+        toast(`Could not read ${f.name}`);
+      }
+    }
+    renderAttachments();
+  }
+
+  attachBtn.onclick = () => fileInput.click();
+  fileInput.onchange = () => {
+    addFiles(fileInput.files);
+    fileInput.value = "";
+  };
+
+  // Clipboard paste images
+  inputEl.addEventListener("paste", (e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgFiles = items.filter((it) => it.type.startsWith("image/")).map((it) => it.getAsFile()).filter(Boolean);
+    if (imgFiles.length) {
+      e.preventDefault();
+      addFiles(imgFiles);
+      toast("Image pasted");
+    }
+  });
+
+  // Drag & drop files
+  const mainEl = document.querySelector(".main");
+  mainEl.addEventListener("dragenter", (e) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    dragDepth++;
+    dropOverlay.hidden = false;
+  });
+  mainEl.addEventListener("dragover", (e) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+  });
+  mainEl.addEventListener("dragleave", () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) dropOverlay.hidden = true;
+  });
+  mainEl.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    dropOverlay.hidden = true;
+    if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
+  });
+
+  // ---------- Voice Input & TTS ----------
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    micBtn.disabled = true;
+    micBtn.title = "Voice input not supported in this browser";
+  } else {
+    micBtn.onclick = () => {
+      if (isRecording && recognition) {
+        recognition.stop();
+        return;
+      }
+      recognition = new SpeechRec();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = navigator.language || "en-US";
+      const baseText = inputEl.value ? inputEl.value + " " : "";
+      recognition.onstart = () => {
+        isRecording = true;
+        micBtn.classList.add("recording");
+        toast("Listening… click mic to stop");
+      };
+      recognition.onresult = (e) => {
+        let finalText = "";
+        let interim = "";
+        for (let i = 0; i < e.results.length; i++) {
+          const t = e.results[i][0].transcript;
+          if (e.results[i].isFinal) finalText += t;
+          else interim += t;
+        }
+        inputEl.value = baseText + finalText + interim;
+        autoResize();
+      };
+      recognition.onerror = () => {
+        isRecording = false;
+        micBtn.classList.remove("recording");
+      };
+      recognition.onend = () => {
+        isRecording = false;
+        micBtn.classList.remove("recording");
+      };
+      try {
+        recognition.start();
+      } catch {
+        isRecording = false;
+        micBtn.classList.remove("recording");
+      }
+    };
+  }
+
+  function toggleSpeak(text, btn) {
+    if (!("speechSynthesis" in window)) {
+      toast("Read aloud not supported in this browser");
+      return;
+    }
+    if (activeSpeechBtn === btn && window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      btn.textContent = "Speak";
+      activeSpeechBtn = null;
+      return;
+    }
+    window.speechSynthesis.cancel();
+    if (activeSpeechBtn) activeSpeechBtn.textContent = "Speak";
+    // Strip markdown symbols for cleaner speech
+    const clean = text.replace(/```[\s\S]*?```/g, " code block omitted ").replace(/[#*_`~>]/g, "");
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.onend = () => { btn.textContent = "Speak"; activeSpeechBtn = null; };
+    utter.onerror = () => { btn.textContent = "Speak"; activeSpeechBtn = null; };
+    activeSpeechBtn = btn;
+    btn.textContent = "Stop";
+    window.speechSynthesis.speak(utter);
+  }
+
+  // ---------- Export (available via chat ⋯ menu) ----------
+  function downloadFile(filename, content, type) {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportChat(format) {
+    const c = activeChat();
+    if (!c || !c.messages.length) {
+      toast("Nothing to export in this chat yet.");
+      return;
+    }
+    const slug = (c.title || "maryam-chat").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "maryam-chat";
+    if (format === "json") {
+      downloadFile(`${slug}.json`, JSON.stringify(c, null, 2), "application/json");
+      toast("Downloaded JSON");
+    } else {
+      const md = `# ${c.title || "Maryam Chat"}\n\n` +
+        c.messages
+          .map((m) => `### ${m.role === "user" ? "You" : "Maryam"}\n\n${m.content || ""}\n`)
+          .join("\n---\n\n");
+      if (format === "copy") {
+        navigator.clipboard.writeText(md).then(() => toast("Full chat copied")).catch(() => toast("Copy failed"));
+      } else {
+        downloadFile(`${slug}.md`, md, "text/markdown");
+        toast("Downloaded Markdown");
+      }
+    }
+  }
+
+  // ---------- Settings Modal ----------
+  function populateModelSelect(provider) {
+    modelSelect.innerHTML = "";
+    const list = serverConfig.models?.[provider] || [];
+    list.forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m.id;
+      opt.textContent = `${m.label} — ${m.desc}`;
+      modelSelect.appendChild(opt);
+    });
+    const configured = (serverConfig.availableProviders || []).includes(provider);
+    providerHint.textContent = configured
+      ? "✓ API key detected in .env"
+      : `⚠️ Add ${provider === "gemini" ? "GEMINI_API_KEY" : "GROQ_API_KEY"} to .env to use ${provider}`;
+    thinkingField.hidden = provider !== "gemini";
+  }
+
+  function openSettings() {
+    const p = effectiveProvider();
+    providerSelect.value = p;
+    populateModelSelect(p);
+    const curModel = effectiveModel();
+    const hasOption = Array.from(modelSelect.options).some((o) => o.value === curModel);
+    if (hasOption) {
+      modelSelect.value = curModel;
+      customModelInput.value = "";
+    } else {
+      customModelInput.value = curModel;
+    }
+    thinkingSelect.value = settings.thinkingLevel || "";
+    tempRange.value = String(settings.temperature ?? 0.8);
+    tempVal.textContent = tempRange.value;
+    sysPromptInput.value = settings.systemPrompt || serverConfig.defaultSystemPrompt || "";
+    bgMotionToggle.checked = settings.bgMotion !== false;
+    const curMode = settings.mode === "light" ? "light" : "dark";
+    modeSwitch.querySelectorAll(".mode-btn").forEach((mb) => {
+      mb.classList.toggle("active", mb.dataset.mode === curMode);
+    });
+    themeSwatches.querySelectorAll(".swatch").forEach((sw) => {
+      sw.classList.toggle("active", sw.dataset.theme === (settings.theme || "gold"));
+    });
+    settingsModal.hidden = false;
+  }
+
+  function closeSettings() {
+    settingsModal.hidden = true;
+  }
+
+  providerSelect.onchange = () => populateModelSelect(providerSelect.value);
+  tempRange.oninput = () => (tempVal.textContent = tempRange.value);
+  $("#resetSysPromptBtn").onclick = () => {
+    sysPromptInput.value = serverConfig.defaultSystemPrompt || "";
+  };
+  modeSwitch.addEventListener("click", (e) => {
+    const mb = e.target.closest(".mode-btn");
+    if (!mb) return;
+    modeSwitch.querySelectorAll(".mode-btn").forEach((el) => el.classList.toggle("active", el === mb));
+    document.documentElement.setAttribute("data-mode", mb.dataset.mode);
+    window.setBgMode?.(mb.dataset.mode);
+  });
+  themeSwatches.addEventListener("click", (e) => {
+    const sw = e.target.closest(".swatch");
+    if (!sw) return;
+    themeSwatches.querySelectorAll(".swatch").forEach((el) => el.classList.toggle("active", el === sw));
+    document.documentElement.setAttribute("data-theme", sw.dataset.theme);
+    window.setAccent?.(sw.dataset.theme);
+  });
+
+  $("#saveSettingsBtn").onclick = () => {
+    const selectedMode = modeSwitch.querySelector(".mode-btn.active")?.dataset.mode || "dark";
+    const selectedTheme = themeSwatches.querySelector(".swatch.active")?.dataset.theme || "gold";
+    settings.provider = providerSelect.value;
+    settings.model = customModelInput.value.trim() || modelSelect.value;
+    settings.thinkingLevel = thinkingSelect.value;
+    settings.temperature = Number(tempRange.value);
+    const sp = sysPromptInput.value.trim();
+    settings.systemPrompt = sp === (serverConfig.defaultSystemPrompt || "").trim() ? "" : sp;
+    settings.mode = selectedMode;
+    settings.theme = selectedTheme;
+    settings.bgMotion = bgMotionToggle.checked;
+    saveSettings();
+    applyAppearance();
+    closeSettings();
+    toast("Settings saved");
+  };
+
+  $("#cancelSettingsBtn").onclick = () => {
+    applyAppearance(); // revert previewed theme
+    closeSettings();
+  };
+  $("#closeSettingsBtn").onclick = () => {
+    applyAppearance();
+    closeSettings();
+  };
+  settingsModal.addEventListener("click", (e) => {
+    if (e.target === settingsModal) {
+      applyAppearance();
+      closeSettings();
+    }
+  });
+
+  // ---------- Sidebar Toggle & Controls ----------
+  function closeMobileSidebar() {
+    side.classList.remove("open");
+    backdrop.classList.remove("show");
+  }
+
+  $("#menuBtn").onclick = () => {
+    if (window.innerWidth <= 860) {
+      const opening = !side.classList.contains("open");
+      side.classList.toggle("open", opening);
+      backdrop.classList.toggle("show", opening);
+    } else {
+      side.classList.toggle("collapsed");
+    }
+  };
+  $("#collapseSideBtn").onclick = () => {
+    if (window.innerWidth <= 860) closeMobileSidebar();
+    else side.classList.add("collapsed");
+  };
+  backdrop.onclick = closeMobileSidebar;
+
+  $("#newBtn").onclick = () => newChat(true);
+  $("#headerNewBtn").onclick = () => newChat(true);
+  $("#settingsBtn").onclick = openSettings;
+  incogBtn.onclick = () => setIncognito(!isIncognito);
+  exitIncogBtn.onclick = () => setIncognito(false);
+  $("#configBannerClose").onclick = () => (configBanner.hidden = true);
+
+  $("#clearAllBtn").onclick = () => {
+    if (!chats.length) return;
+    if (!confirm("Delete all chats? This cannot be undone.")) return;
+    if (ctrl) ctrl.abort();
+    chats = [];
+    activeId = null;
+    saveChats();
+    renderList();
+    renderChat();
+    toast("All chats cleared");
+  };
+
+  searchInput.addEventListener("input", () => {
+    searchQuery = searchInput.value;
+    clearSearchBtn.hidden = !searchQuery;
+    renderList();
+  });
+  clearSearchBtn.onclick = () => {
+    searchInput.value = "";
+    searchQuery = "";
+    clearSearchBtn.hidden = true;
+    renderList();
+  };
+
+  // ---------- Input UX & Shortcuts ----------
+  function autoResize() {
+    inputEl.style.height = "auto";
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 150) + "px";
+    const len = inputEl.value.length;
+    charCount.textContent = len > 0 ? `${len} chars` : "";
+  }
+
+  inputEl.addEventListener("input", autoResize);
+  inputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      if (!ctrl) send();
+    }
+  });
+  sendBtn.onclick = () => (ctrl ? ctrl.abort() : send());
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      newChat(true);
+    } else if (e.key === "Escape") {
+      if (activeCtxMenu) closeCtxMenu();
+      else if (!logoutModal.hidden) closeLogoutModal();
+      else if (!authOverlay.hidden) closeAuthScreen();
+      else if (!settingsModal.hidden) { applyAppearance(); closeSettings(); }
+      else if (editingMsgIndex !== null) { editingMsgIndex = null; renderChat(); }
+      else if (side.classList.contains("open")) closeMobileSidebar();
+      else if (isRecording && recognition) recognition.stop();
+    }
+  });
+
+  // ---------- Init ----------
+  if (!activeChat()) activeId = chats[0]?.id || null;
+  applyAppearance();
+  renderList();
+  renderChat();
+  loadConfig();
+})();
