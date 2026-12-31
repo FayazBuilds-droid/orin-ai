@@ -21,7 +21,6 @@
   const configBannerText = $("#configBannerText");
   const scrollBtn = $("#scrollBtn");
   const attachBtn = $("#attachBtn");
-  const imageBtn = $("#imageBtn");
   const fileInput = $("#fileInput");
   const attachStrip = $("#attachStrip");
   const micBtn = $("#micBtn");
@@ -108,7 +107,6 @@
   let chats = [];
   let activeId = localStorage.getItem(STORE_ACTIVE) || null;
   let isIncognito = false;
-  let imageMode = false;
   let incognitoChat = null;
   let openMenuChatId = null;
   let activeCtxMenu = null;
@@ -1247,6 +1245,10 @@
     resetActiveSpeechBtn();
     setBusy(false);
     document.querySelectorAll(".msg.streaming").forEach((el) => el.classList.remove("streaming"));
+    document.querySelectorAll(".gen-img-loading").forEach((el) => {
+      const r = el.closest(".msg-row");
+      if (r) r.remove();
+    });
   }
 
   function makeAutoTitle(text, atts) {
@@ -1256,22 +1258,17 @@
     return "New chat";
   }
 
-  function setImageMode(on) {
-    imageMode = !!on;
-    if (imageBtn) {
-      imageBtn.classList.toggle("active", imageMode);
-      imageBtn.setAttribute("aria-pressed", imageMode ? "true" : "false");
-    }
-    inputEl.placeholder = imageMode ? "Describe the photo you want to create…" : "Message Orin...";
-    if (imageMode) inputEl.focus();
-  }
-
   function looksLikeImageRequest(text) {
     const t = String(text || "").trim().toLowerCase();
+    if (!t || /^(how|what|why|when|where|can you explain|explain|tell me about)\b/.test(t)) {
+      return false;
+    }
     return (
-      /^(create|generate|make|draw|paint|design|render)\s+(a|an|me\s+a|me\s+an|some)?\s*(photo|image|pic|picture|wallpaper|logo|illustration|art|artwork|portrait|poster|icon|drawing|sketch)\b/.test(t) ||
-      /\b(photo|image|pic|picture|chithram)\s+(undakku|undaakku|create|generate|make|thaa|tharu|varakku)\b/.test(t) ||
-      /^(draw|paint|generate image|create image|create photo)\b/.test(t)
+      /\b(create|generate|make|draw|paint|design|render|give me|show me)\s+(a|an|me\s+a|me\s+an|the|some)?\s*(photo|image|pic|picture|wallpaper|logo|illustration|art|artwork|portrait|poster|icon|drawing|sketch)\b/.test(t) ||
+      /\b(photo|image|pic|picture|wallpaper|chithram)\s+(undakku|undaakku|create|generate|make|thaa|tharu|varakku|venam)\b/.test(t) ||
+      /^(photo|image|picture|wallpaper|drawing|sketch)\s+of\b/.test(t) ||
+      /^(draw|paint|sketch|generate image|create image|create photo|make image|make photo)\b/.test(t) ||
+      /(ഫോട്ടോ|ചിത്രം|ഇമേജ്).*(ഉണ്ടാക്ക|വര|തര|വേണം)/.test(t)
     );
   }
 
@@ -1291,15 +1288,21 @@
     chatEl.appendChild(row);
     scrollToBottom(true);
 
-    ctrl = new AbortController();
+    const mySeq = ++streamSeq;
+    const myCtrl = new AbortController();
+    ctrl = myCtrl;
     setBusy(true);
     try {
       const r = await fetch("/api/image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: promptText }),
-        signal: ctrl.signal,
+        signal: myCtrl.signal,
       });
+      if (mySeq !== streamSeq || myCtrl.signal.aborted) {
+        row.remove();
+        return;
+      }
       if (r.status === 401) {
         row.remove();
         showAuthScreen("Please sign in to create photos with Orin.");
@@ -1317,13 +1320,18 @@
         ts: Date.now(),
       });
     } catch (e) {
-      if (e?.name !== "AbortError") {
-        c.messages.push({ role: "assistant", content: e.message || "Could not create photo.", error: true, ts: Date.now() });
+      if (e?.name === "AbortError" || mySeq !== streamSeq) {
+        row.remove();
+        return;
       }
+      c.messages.push({ role: "assistant", content: e.message || "Could not create photo.", error: true, ts: Date.now() });
     } finally {
-      ctrl = null;
-      setBusy(false);
+      if (mySeq === streamSeq) {
+        ctrl = null;
+        setBusy(false);
+      }
     }
+    if (mySeq !== streamSeq) return;
     c.updatedAt = Date.now();
     saveChats();
     renderList();
@@ -1365,7 +1373,7 @@
       attachments: pendingAttachments.length ? [...pendingAttachments] : undefined,
     };
 
-    const wantsImage = imageMode || (pendingAttachments.length === 0 && looksLikeImageRequest(text));
+    const wantsImage = pendingAttachments.length === 0 && looksLikeImageRequest(text);
 
     c.messages.push(userMsg);
     if (!isIncognito && c.messages.length === 1) {
@@ -1375,7 +1383,6 @@
 
     inputEl.value = "";
     pendingAttachments = [];
-    if (imageMode) setImageMode(false);
     renderAttachments();
     autoResize();
     saveChats();
@@ -1666,7 +1673,6 @@
   }
 
   attachBtn.onclick = () => fileInput.click();
-  if (imageBtn) imageBtn.onclick = () => setImageMode(!imageMode);
   fileInput.onchange = () => {
     addFiles(fileInput.files);
     fileInput.value = "";
@@ -2314,13 +2320,14 @@
       if (!ctrl) send();
     }
   });
-  sendBtn.onclick = () => {
+  sendBtn.addEventListener("click", (e) => {
+    e.preventDefault();
     if (isStreaming || ctrl) {
       stopCurrentGeneration();
       return;
     }
     send();
-  };
+  });
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {

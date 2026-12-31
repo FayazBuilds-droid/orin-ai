@@ -1413,7 +1413,12 @@ tr:last-child td {
   margin-bottom: 0;
   display: grid;
   place-items: center;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   box-shadow: 0 3px 0 var(--a-dark), 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+.send-btn.icon-circle svg {
+  pointer-events: none;
 }
 .send-btn.icon-circle:active {
   transform: translateY(2px);
