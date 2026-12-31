@@ -559,7 +559,7 @@
 
   confirmLogoutBtn.onclick = async () => {
     closeLogoutModal();
-    if (ctrl) ctrl.abort();
+    if (isStreaming || ctrl) stopCurrentGeneration();
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } catch {}
@@ -632,10 +632,7 @@
   }
 
   function setIncognito(on) {
-    if (ctrl) {
-      toast("Stop the current reply before switching mode.");
-      return;
-    }
+    if (isStreaming || ctrl) stopCurrentGeneration();
     isIncognito = !!on;
     shellEl.classList.toggle("incognito", isIncognito);
     incogBtn.classList.toggle("active", isIncognito);
@@ -757,7 +754,7 @@
     addItem(
       `<span>🗑</span><span>Delete</span>`,
       () => {
-        if (ctrl && activeId === c.id) ctrl.abort();
+        if ((isStreaming || ctrl) && activeId === c.id) stopCurrentGeneration();
         chats = chats.filter((x) => x.id !== c.id);
         if (activeId === c.id) activeId = chats[0]?.id || null;
         saveChats();
@@ -881,10 +878,7 @@
       row.appendChild(dotsBtn);
 
       row.onclick = () => {
-        if (ctrl) {
-          toast("Stop the current reply before switching chats.");
-          return;
-        }
+        if (isStreaming || ctrl) stopCurrentGeneration();
         closeCtxMenu();
         if (isIncognito) {
           isIncognito = false;
@@ -912,10 +906,7 @@
   }
 
   function newChat(focusInput = true) {
-    if (ctrl) {
-      toast("Stop the current reply first.");
-      return;
-    }
+    if (isStreaming || ctrl) stopCurrentGeneration();
     if (isIncognito) {
       incognitoChat = {
         id: "incognito",
@@ -1435,7 +1426,7 @@
   }
 
   function regenerateLast() {
-    if (ctrl) return;
+    if (isStreaming || ctrl) stopCurrentGeneration();
     const c = activeChat();
     if (!c || !c.messages.length) return;
     const last = c.messages[c.messages.length - 1];
@@ -2339,7 +2330,7 @@
   $("#clearAllBtn").onclick = () => {
     if (!chats.length) return;
     if (!confirm("Delete all chats? This cannot be undone.")) return;
-    if (ctrl) ctrl.abort();
+    if (isStreaming || ctrl) stopCurrentGeneration();
     chats = [];
     activeId = null;
     saveChats();
