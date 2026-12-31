@@ -3,7 +3,6 @@
   const chatEl = $("#chat");
   const inputEl = $("#input");
   const sendBtn = $("#sendBtn");
-  const sendLabel = $("#sendLabel");
   const sendIcon = $("#sendIcon");
   const listEl = $("#chatList");
   const titleEl = $("#title");
@@ -112,6 +111,9 @@
   let activeCtxMenu = null;
   let pendingAttachments = [];
   let ctrl = null;
+  let activeReader = null;
+  let streamSeq = 0;
+  let isStreaming = false;
   let editingMsgIndex = null;
   let renamingChatId = null;
   let searchQuery = "";
@@ -1212,15 +1214,36 @@
     }
   });
 
-  // ---------- Streaming Send ----------
+  // ---------- Streaming Send & Bulletproof Stop ----------
+  const SEND_ARROW_SVG = `<path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const STOP_SQUARE_SVG = `<rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor" stroke="none"/>`;
+
   function setBusy(b) {
-    sendBtn.classList.toggle("stop", b);
-    sendLabel.textContent = b ? "Stop" : "Send";
-    sendIcon.innerHTML = b
-      ? `<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>`
-      : `<path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/>`;
-    window.setThinking?.(b);
+    isStreaming = !!b;
+    sendBtn.classList.toggle("stop", !!b);
+    sendBtn.title = b ? "Stop generating" : "Send message";
+    sendBtn.setAttribute("aria-label", b ? "Stop generating" : "Send message");
+    sendIcon.innerHTML = b ? STOP_SQUARE_SVG : SEND_ARROW_SVG;
+    window.setThinking?.(!!b);
     setStatus(b ? "busy" : serverConfig.hasKey ? "ok" : "warn", b ? "Thinking..." : serverConfig.hasKey ? "Ready" : "API key needed");
+  }
+
+  function stopCurrentGeneration() {
+    streamSeq++;
+    const myCtrl = ctrl;
+    const myReader = activeReader;
+    ctrl = null;
+    activeReader = null;
+    if (myReader) {
+      try { myReader.cancel(); } catch {}
+    }
+    if (myCtrl) {
+      try { myCtrl.abort(); } catch {}
+    }
+    stopAllAudio();
+    resetActiveSpeechBtn();
+    setBusy(false);
+    document.querySelectorAll(".msg.streaming").forEach((el) => el.classList.remove("streaming"));
   }
 
   function makeAutoTitle(text, atts) {
@@ -1305,12 +1328,8 @@
   }
 
   async function send() {
-    if (ctrl) {
-      stopAllAudio();
-      resetActiveSpeechBtn();
-      ctrl.abort();
-      ctrl = null;
-      setBusy(false);
+    if (isStreaming || ctrl) {
+      stopCurrentGeneration();
       return;
     }
     const text = inputEl.value.trim();
@@ -1420,7 +1439,9 @@
     let full = "";
     let thought = "";
     let errMsg = "";
-    ctrl = new AbortController();
+    const mySeq = ++streamSeq;
+    const myCtrl = new AbortController();
+    ctrl = myCtrl;
     setBusy(true);
 
     const payloadMessages = c.messages
@@ -1445,9 +1466,12 @@
             instructions: settings.instructions || "",
           },
         }),
-        signal: ctrl.signal,
+        signal: myCtrl.signal,
       });
 
+      if (mySeq !== streamSeq || myCtrl.signal.aborted) {
+        return;
+      }
       if (r.status === 401) {
         row.remove();
         showAuthScreen("Please sign in to chat with Orin.");
@@ -1458,10 +1482,12 @@
       }
 
       const reader = r.body.getReader();
+      activeReader = reader;
       const dec = new TextDecoder();
       let buf = "";
 
       const handleEvent = (frame) => {
+        if (mySeq !== streamSeq || myCtrl.signal.aborted) return;
         const lines = frame.split(/\r?\n/);
         for (const line of lines) {
           if (!line.startsWith("data:")) continue;
@@ -1488,22 +1514,29 @@
       };
 
       while (true) {
+        if (mySeq !== streamSeq || myCtrl.signal.aborted) break;
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done || mySeq !== streamSeq || myCtrl.signal.aborted) break;
         buf += dec.decode(value, { stream: true });
         const frames = buf.split(/\r?\n\r?\n/);
         buf = frames.pop() || "";
         for (const f of frames) handleEvent(f);
       }
-      if (buf.trim()) handleEvent(buf);
+      if (buf.trim() && mySeq === streamSeq && !myCtrl.signal.aborted) handleEvent(buf);
     } catch (e) {
-      if (e.name !== "AbortError") {
+      if (e.name !== "AbortError" && mySeq === streamSeq) {
         errMsg = e.message || "Could not reach the server. Is Orin running?";
       }
     } finally {
-      ctrl = null;
-      setBusy(false);
+      if (mySeq === streamSeq) {
+        ctrl = null;
+        activeReader = null;
+        setBusy(false);
+      }
     }
+
+    const wasStopped = mySeq !== streamSeq || myCtrl.signal.aborted;
+    bubble.classList.remove("streaming");
 
     if (errMsg && !full) {
       c.messages.push({ role: "assistant", content: errMsg, error: true, ts: Date.now() });
@@ -1515,7 +1548,6 @@
         ts: Date.now(),
       });
     } else {
-      // Aborted before any token arrived
       row.remove();
       return;
     }
@@ -1525,7 +1557,7 @@
     renderList();
     renderChat();
 
-    if (full && (voiceModeActive || settings.autoSpeak)) {
+    if (!wasStopped && full && (voiceModeActive || settings.autoSpeak)) {
       speakReplyText(
         full,
         () => {
@@ -1536,7 +1568,7 @@
         undefined,
         false
       );
-    } else if (voiceModeActive && !voicePaused) {
+    } else if (!wasStopped && voiceModeActive && !voicePaused) {
       setTimeout(() => startVoiceTurnListening(), 250);
     }
   }
@@ -2269,12 +2301,8 @@
     }
   });
   sendBtn.onclick = () => {
-    if (ctrl) {
-      stopAllAudio();
-      resetActiveSpeechBtn();
-      ctrl.abort();
-      ctrl = null;
-      setBusy(false);
+    if (isStreaming || ctrl) {
+      stopCurrentGeneration();
       return;
     }
     send();
