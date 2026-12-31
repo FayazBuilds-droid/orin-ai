@@ -60,7 +60,6 @@
   const modeSwitch = $("#modeSwitch");
   const themeSwatches = $("#themeSwatches");
   const nicknameInput = $("#nicknameInput");
-  const langSelect = $("#langSelect");
   const styleSelect = $("#styleSelect");
   const personalInstrInput = $("#personalInstrInput");
   const clearPersonalInstrBtn = $("#clearPersonalInstrBtn");
@@ -69,10 +68,10 @@
   const autoSpeakToggle = $("#autoSpeakToggle");
 
   const STARTERS = [
-    { icon: "💡", title: "Explain simply", desc: "Break down a tough topic with analogies", prompt: "Explain how async/await works in JavaScript with a simple real-life analogy and a short example." },
+    { icon: "💡", title: "Explain simply", desc: "Break down complex topics clearly", prompt: "Explain how async/await works in JavaScript with a clear analogy and a short example." },
     { icon: "🛠️", title: "Write & debug code", desc: "Build features or fix tricky errors", prompt: "Write a clean responsive navbar in HTML and CSS with a mobile menu toggle." },
-    { icon: "✍️", title: "Draft & polish", desc: "Emails, captions, resumes, or essays", prompt: "Help me write a concise, professional email applying for a junior developer role." },
-    { icon: "🗣️", title: "Chat in Manglish", desc: "Ask in Malayalam, Manglish, or English", prompt: "Enikku oru study timetable plan cheyyan help cheyyamo? Daily 3 hours available aanu." },
+    { icon: "✍️", title: "Draft & polish", desc: "Emails, summaries, resumes, or essays", prompt: "Help me write a concise, professional email applying for a junior developer role." },
+    { icon: "🧠", title: "Brainstorm ideas", desc: "Plan projects, goals, or creative concepts", prompt: "Give me 5 fresh, practical project ideas to build a standout web portfolio." },
   ];
 
   const STORE_CHATS = "orin_chats_v2";
@@ -1107,7 +1106,7 @@
       hero.innerHTML =
         `<div class="hero-orb"><img src="orin-logo.jpg" alt="Orin AI" /></div>` +
         `<h2>Welcome to Orin AI</h2>` +
-        `<p>Your smart, friendly AI assistant — ask anything in English, Malayalam, or Manglish.</p>`;
+        `<p>Your intelligent AI assistant for ideas, writing, code, and everyday answers.</p>`;
     }
     const grid = document.createElement("div");
     grid.className = "starters";
@@ -1296,7 +1295,7 @@
           messages: payloadMessages,
           customInstructions: {
             nickname: settings.nickname || "",
-            language: settings.language || "auto",
+            language: "auto",
             style: settings.style || "balanced",
             instructions: settings.instructions || "",
           },
@@ -1629,7 +1628,6 @@
   // ---------- Settings Modal ----------
   function openSettings() {
     nicknameInput.value = settings.nickname || "";
-    langSelect.value = settings.language || "auto";
     styleSelect.value = settings.style || "balanced";
     personalInstrInput.value = settings.instructions || "";
     bgMotionToggle.checked = settings.bgMotion !== false;
@@ -1675,7 +1673,7 @@
     settings.mode = selectedMode;
     settings.theme = selectedTheme;
     settings.nickname = nicknameInput.value.trim().slice(0, 60);
-    settings.language = langSelect.value;
+    settings.language = "auto";
     settings.style = styleSelect.value;
     settings.instructions = personalInstrInput.value.trim().slice(0, 2000);
     settings.bgMotion = bgMotionToggle.checked;
