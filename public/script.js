@@ -25,6 +25,14 @@
   const fileInput = $("#fileInput");
   const attachStrip = $("#attachStrip");
   const micBtn = $("#micBtn");
+  const voiceModeBtn = $("#voiceModeBtn");
+  const voiceOverlay = $("#voiceOverlay");
+  const voiceOrbWrap = $("#voiceOrbWrap");
+  const voiceState = $("#voiceState");
+  const voiceCaption = $("#voiceCaption");
+  const voiceToggleBtn = $("#voiceToggleBtn");
+  const voiceEndBtn = $("#voiceEndBtn");
+  const closeVoiceTopBtn = $("#closeVoiceTopBtn");
   const dropOverlay = $("#dropOverlay");
   const charCount = $("#charCount");
   const toastEl = $("#toast");
@@ -1047,9 +1055,9 @@
     meta.appendChild(copyBtn);
 
     if (m.role === "assistant" && !m.error && m.content) {
-      meta.appendChild(
-        makeActBtn("Speak", (btn) => toggleSpeak(m.content, btn))
-      );
+      const sb = makeActBtn("🔊 Listen", (btn) => toggleSpeak(m.content, btn));
+      sb.classList.add("speak-btn");
+      meta.appendChild(sb);
     }
 
     if (m.role === "user" && !ctrl) {
@@ -1380,12 +1388,14 @@
     renderList();
     renderChat();
 
-    if (full && settings.autoSpeak && "speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-        const clean = full.replace(/```[\s\S]*?```/g, " code block omitted ").replace(/[#*_`~>]/g, "");
-        window.speechSynthesis.speak(new SpeechSynthesisUtterance(clean));
-      } catch {}
+    if (full && (voiceModeActive || settings.autoSpeak) && "speechSynthesis" in window) {
+      speakReplyText(full, () => {
+        if (voiceModeActive && !voicePaused) {
+          startVoiceTurnListening();
+        }
+      });
+    } else if (voiceModeActive && !voicePaused) {
+      startVoiceTurnListening();
     }
   }
 
@@ -1567,6 +1577,59 @@
     };
   }
 
+  function cleanForSpeech(text) {
+    return String(text || "")
+      .replace(/```[\s\S]*?```/g, " Code snippet shown on screen. ")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/[#*_~>|]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function pickPreferredVoice(text) {
+    if (!("speechSynthesis" in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+    // Use Malayalam voice if Malayalam script is present
+    if (/[\u0D00-\u0D7F]/.test(text)) {
+      const ml = voices.find((v) => /ml[-_]IN|malayalam/i.test(v.lang + " " + v.name));
+      if (ml) return ml;
+    }
+    return (
+      voices.find((v) => /en[-_]IN/i.test(v.lang) && /natural|neural|google|heera|neerja/i.test(v.name)) ||
+      voices.find((v) => /en[-_](US|GB|IN)/i.test(v.lang) && /natural|neural|samantha|google|aria|ava|jenny/i.test(v.name)) ||
+      voices.find((v) => /en[-_]IN/i.test(v.lang)) ||
+      voices.find((v) => /^en/i.test(v.lang)) ||
+      voices[0]
+    );
+  }
+
+  function speakReplyText(text, onDone) {
+    if (!("speechSynthesis" in window)) {
+      if (onDone) onDone();
+      return null;
+    }
+    window.speechSynthesis.cancel();
+    const clean = cleanForSpeech(text);
+    if (!clean) {
+      if (onDone) onDone();
+      return null;
+    }
+    const utter = new SpeechSynthesisUtterance(clean);
+    const v = pickPreferredVoice(clean);
+    if (v) utter.voice = v;
+    utter.rate = 1.02;
+    utter.pitch = 1;
+    if (voiceModeActive) {
+      setVoiceUI("speaking", "Speaking…", text.slice(0, 320) + (text.length > 320 ? "…" : ""));
+    }
+    utter.onend = () => { if (onDone) onDone(); };
+    utter.onerror = () => { if (onDone) onDone(); };
+    window.speechSynthesis.speak(utter);
+    return utter;
+  }
+
   function toggleSpeak(text, btn) {
     if (!("speechSynthesis" in window)) {
       toast("Read aloud not supported in this browser");
@@ -1574,21 +1637,166 @@
     }
     if (activeSpeechBtn === btn && window.speechSynthesis.speaking) {
       window.speechSynthesis.cancel();
-      btn.textContent = "Speak";
+      btn.textContent = "🔊 Listen";
+      btn.classList.remove("speaking");
       activeSpeechBtn = null;
       return;
     }
     window.speechSynthesis.cancel();
-    if (activeSpeechBtn) activeSpeechBtn.textContent = "Speak";
-    // Strip markdown symbols for cleaner speech
-    const clean = text.replace(/```[\s\S]*?```/g, " code block omitted ").replace(/[#*_`~>]/g, "");
-    const utter = new SpeechSynthesisUtterance(clean);
-    utter.onend = () => { btn.textContent = "Speak"; activeSpeechBtn = null; };
-    utter.onerror = () => { btn.textContent = "Speak"; activeSpeechBtn = null; };
+    if (activeSpeechBtn) {
+      activeSpeechBtn.textContent = "🔊 Listen";
+      activeSpeechBtn.classList.remove("speaking");
+    }
     activeSpeechBtn = btn;
-    btn.textContent = "Stop";
-    window.speechSynthesis.speak(utter);
+    btn.textContent = "⏹ Stop";
+    btn.classList.add("speaking");
+    speakReplyText(text, () => {
+      if (activeSpeechBtn === btn) {
+        btn.textContent = "🔊 Listen";
+        btn.classList.remove("speaking");
+        activeSpeechBtn = null;
+      }
+    });
   }
+
+  // ---------- Hands-Free Live Voice Conversation Mode ----------
+  let voiceModeActive = false;
+  let voicePaused = false;
+  let voiceRec = null;
+  let voiceSilenceTimer = null;
+
+  function setVoiceUI(mode, label, caption) {
+    voiceOrbWrap.className = "voice-orb-wrap " + (mode || "");
+    voiceState.textContent = label || "";
+    if (caption !== undefined) voiceCaption.textContent = caption;
+    voiceToggleBtn.classList.toggle("muted", voicePaused);
+  }
+
+  function stopVoiceRec() {
+    clearTimeout(voiceSilenceTimer);
+    if (voiceRec) {
+      try { voiceRec.onend = null; voiceRec.stop(); } catch {}
+      voiceRec = null;
+    }
+  }
+
+  function startVoiceTurnListening() {
+    if (!voiceModeActive || voicePaused) return;
+    if (!SpeechRec) {
+      setVoiceUI("", "Voice not supported in this browser", "Try Chrome, Edge, or Safari on phone/desktop.");
+      return;
+    }
+    stopVoiceRec();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+
+    let transcript = "";
+    voiceRec = new SpeechRec();
+    voiceRec.continuous = true;
+    voiceRec.interimResults = true;
+    voiceRec.lang = navigator.language || "en-IN";
+
+    voiceRec.onstart = () => {
+      setVoiceUI("listening", "Listening…", "Speak naturally — I'm listening");
+    };
+
+    voiceRec.onresult = (e) => {
+      let fullT = "";
+      for (let i = 0; i < e.results.length; i++) {
+        fullT += e.results[i][0].transcript;
+      }
+      transcript = fullT.trim();
+      if (transcript) {
+        setVoiceUI("listening", "Listening…", transcript);
+        clearTimeout(voiceSilenceTimer);
+        voiceSilenceTimer = setTimeout(() => {
+          const toSend = transcript;
+          stopVoiceRec();
+          if (voiceModeActive && toSend) submitVoicePrompt(toSend);
+        }, 1450);
+      }
+    };
+
+    voiceRec.onerror = (err) => {
+      if (!voiceModeActive || voicePaused) return;
+      if (err?.error === "not-allowed" || err?.error === "service-not-allowed") {
+        voicePaused = true;
+        setVoiceUI("", "Microphone permission needed", "Allow microphone access in your browser and tap the mic button.");
+      } else {
+        setVoiceUI("", "Didn't catch that", "Tap the mic button to speak again");
+      }
+    };
+
+    voiceRec.onend = () => {
+      if (!voiceModeActive || voicePaused) return;
+      if (transcript) {
+        const toSend = transcript;
+        transcript = "";
+        submitVoicePrompt(toSend);
+      } else {
+        setVoiceUI("", "Paused", "Tap the mic button to speak");
+      }
+    };
+
+    try {
+      voiceRec.start();
+    } catch {
+      setVoiceUI("", "Tap mic to speak", "");
+    }
+  }
+
+  function submitVoicePrompt(spokenText) {
+    if (!currentUser) {
+      closeVoiceMode();
+      pendingPrompt = { text: spokenText, attachments: [] };
+      showAuthScreen("", "signup", "Sign up with Google or email to start chatting with Orin!");
+      return;
+    }
+    setVoiceUI("thinking", "Thinking…", spokenText);
+    inputEl.value = spokenText;
+    autoResize();
+    send();
+  }
+
+  function openVoiceMode() {
+    if (!currentUser) {
+      showAuthScreen("", "signup", "Sign up or sign in to talk with Orin!");
+      return;
+    }
+    voiceModeActive = true;
+    voicePaused = false;
+    voiceOverlay.hidden = false;
+    startVoiceTurnListening();
+  }
+
+  function closeVoiceMode() {
+    voiceModeActive = false;
+    voicePaused = false;
+    stopVoiceRec();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    if (ctrl) ctrl.abort();
+    voiceOverlay.hidden = true;
+  }
+
+  voiceModeBtn.onclick = openVoiceMode;
+  voiceEndBtn.onclick = closeVoiceMode;
+  closeVoiceTopBtn.onclick = closeVoiceMode;
+  voiceToggleBtn.onclick = () => {
+    if (!voiceModeActive) return;
+    if (window.speechSynthesis?.speaking) {
+      // Interrupt Orin & start listening right away!
+      window.speechSynthesis.cancel();
+      voicePaused = false;
+      startVoiceTurnListening();
+      return;
+    }
+    voicePaused = !voicePaused;
+    if (voicePaused) {
+      stopVoiceRec();
+      setVoiceUI("", "Mic muted", "Tap the mic button to resume");
+    } else {
+      startVoiceTurnListening();
+    }
+  };
 
   // ---------- Export (available via chat ⋯ menu) ----------
   function downloadFile(filename, content, type) {
@@ -1777,7 +1985,8 @@
       e.preventDefault();
       newChat(true);
     } else if (e.key === "Escape") {
-      if (activeCtxMenu) closeCtxMenu();
+      if (voiceModeActive) closeVoiceMode();
+      else if (activeCtxMenu) closeCtxMenu();
       else if (!logoutModal.hidden) closeLogoutModal();
       else if (!authOverlay.hidden) closeAuthScreen();
       else if (!settingsModal.hidden) { applyAppearance(); closeSettings(); }
