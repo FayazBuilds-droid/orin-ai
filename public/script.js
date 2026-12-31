@@ -1306,7 +1306,11 @@
 
   async function send() {
     if (ctrl) {
+      stopAllAudio();
+      resetActiveSpeechBtn();
       ctrl.abort();
+      ctrl = null;
+      setBusy(false);
       return;
     }
     const text = inputEl.value.trim();
@@ -1520,14 +1524,19 @@
     renderList();
     renderChat();
 
-    if (full && (voiceModeActive || settings.autoSpeak) && "speechSynthesis" in window) {
-      speakReplyText(full, () => {
-        if (voiceModeActive && !voicePaused) {
-          startVoiceTurnListening();
-        }
-      });
+    if (full && (voiceModeActive || settings.autoSpeak)) {
+      speakReplyText(
+        full,
+        () => {
+          if (voiceModeActive && !voicePaused) {
+            setTimeout(() => startVoiceTurnListening(), 250);
+          }
+        },
+        undefined,
+        voiceModeActive
+      );
     } else if (voiceModeActive && !voicePaused) {
-      startVoiceTurnListening();
+      setTimeout(() => startVoiceTurnListening(), 250);
     }
   }
 
@@ -1761,7 +1770,7 @@
       .slice(0, 850);
   }
 
-  async function speakReplyText(text, onDone, onStart) {
+  async function speakReplyText(text, onDone, onStart, useFast = false) {
     stopAllAudio();
     const clean = cleanForSpeech(text);
     if (!clean) {
@@ -1770,7 +1779,7 @@
     }
 
     if (voiceModeActive) {
-      setVoiceUI("thinking", "Thinking…");
+      setVoiceUI("thinking", "Speaking…");
     }
 
     ttsReqCtrl = new AbortController();
@@ -1783,6 +1792,7 @@
         body: JSON.stringify({
           text: clean,
           lang: langCode,
+          fast: !!useFast,
         }),
         signal: myCtrl.signal,
       });
@@ -1793,7 +1803,7 @@
       activeAudioUrl = URL.createObjectURL(blob);
       sharedAudio.src = activeAudioUrl;
       sharedAudio.onplay = () => {
-        if (voiceModeActive) setVoiceUI("speaking", "Speaking…");
+        if (voiceModeActive) setVoiceUI("speaking", "Speaking…", true);
         if (onStart) onStart();
       };
       sharedAudio.onended = () => {
@@ -1808,12 +1818,18 @@
       return;
     } catch (e) {
       if (e?.name === "AbortError") return;
+      if (e?.name === "NotAllowedError" && voiceModeActive) {
+        // Strict mobile browser blocked autoplay after async fetch — let user tap once to play
+        setVoiceUI("", "Tap to hear reply", true);
+        if (onDone) voicePendingReplay = { text, onDone };
+        return;
+      }
       if ("speechSynthesis" in window) {
         try {
           const utter = new SpeechSynthesisUtterance(clean);
           utter.lang = voiceLang || "ml-IN";
           utter.onstart = () => {
-            if (voiceModeActive) setVoiceUI("speaking", "Speaking…");
+            if (voiceModeActive) setVoiceUI("speaking", "Speaking…", true);
             if (onStart) onStart();
           };
           utter.onend = () => { if (onDone) onDone(); };
@@ -1822,7 +1838,7 @@
           return;
         } catch {}
       }
-      toast("Could not play audio — check sound/mute");
+      toast("Could not play audio — check device volume");
       if (onDone) onDone();
     } finally {
       if (ttsReqCtrl === myCtrl) ttsReqCtrl = null;
@@ -1835,11 +1851,15 @@
       activeSpeechBtn.classList.remove("speaking");
       activeSpeechBtn = null;
     }
+    document.querySelectorAll(".act-btn.speak-btn.speaking").forEach((el) => {
+      el.textContent = "🔊 Listen";
+      el.classList.remove("speaking");
+    });
   }
 
   function toggleSpeak(text, btn) {
     unlockAudio();
-    if (activeSpeechBtn === btn) {
+    if (activeSpeechBtn === btn || btn.classList.contains("speaking")) {
       stopAllAudio();
       resetActiveSpeechBtn();
       return;
@@ -1847,7 +1867,7 @@
     stopAllAudio();
     resetActiveSpeechBtn();
     activeSpeechBtn = btn;
-    btn.textContent = "⏳ Loading…";
+    btn.textContent = "⏹ Stop";
     btn.classList.add("speaking");
     speakReplyText(
       text,
@@ -1856,18 +1876,21 @@
       },
       () => {
         if (activeSpeechBtn === btn) btn.textContent = "⏹ Stop";
-      }
+      },
+      false
     );
   }
 
   // ---------- Hands-Free Live Voice Conversation Mode (Pure Voice, All Languages) ----------
   const MIC_ON_SVG = `<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3M8 22h8"/>`;
   const MIC_OFF_SVG = `<line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23M12 19v3M8 22h8"/>`;
+  const STOP_SVG = `<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"/>`;
 
   let voiceModeActive = false;
   let voicePaused = false;
   let voiceRec = null;
   let voiceSilenceTimer = null;
+  let voicePendingReplay = null;
   let voiceLang = localStorage.getItem("orin_voice_lang") || "ml-IN";
 
   function updateVoiceLangUI() {
@@ -1883,19 +1906,29 @@
     };
   }
 
-  function setVoiceUI(mode, label) {
+  function setVoiceUI(mode, label, showStopIcon = false) {
     voiceOrbWrap.className = "voice-orb-wrap " + (mode || "");
     voiceState.textContent = label || "";
     if (voiceCaption) voiceCaption.hidden = true;
-    voiceToggleBtn.classList.toggle("muted", voicePaused);
-    if (voiceMicIcon) voiceMicIcon.innerHTML = voicePaused ? MIC_OFF_SVG : MIC_ON_SVG;
-    if (voiceMicLbl) voiceMicLbl.textContent = voicePaused ? "Mic Off" : "Mic On";
+    const isBusy = showStopIcon || mode === "speaking" || mode === "thinking";
+    voiceToggleBtn.classList.toggle("muted", !isBusy && voicePaused);
+    if (voiceMicIcon) {
+      voiceMicIcon.innerHTML = isBusy ? STOP_SVG : voicePaused ? MIC_OFF_SVG : MIC_ON_SVG;
+    }
+    if (voiceMicLbl) {
+      voiceMicLbl.textContent = isBusy ? "Stop" : voicePaused ? "Mic Off" : "Mic On";
+    }
   }
 
   function stopVoiceRec() {
     clearTimeout(voiceSilenceTimer);
     if (voiceRec) {
-      try { voiceRec.onend = null; voiceRec.stop(); } catch {}
+      try {
+        voiceRec.onresult = null;
+        voiceRec.onerror = null;
+        voiceRec.onend = null;
+        voiceRec.stop();
+      } catch {}
       voiceRec = null;
     }
   }
@@ -1908,10 +1941,24 @@
     }
     stopVoiceRec();
     stopAllAudio();
+    voicePendingReplay = null;
 
-    let transcript = "";
+    let finalTranscript = "";
+    let latestTranscript = "";
+    let submitted = false;
+
+    const finishAndSend = () => {
+      if (submitted) return;
+      const toSend = (finalTranscript || latestTranscript).trim();
+      if (!toSend) return;
+      submitted = true;
+      stopVoiceRec();
+      if (voiceModeActive) submitVoicePrompt(toSend);
+    };
+
     voiceRec = new SpeechRec();
-    voiceRec.continuous = true;
+    // continuous=false is far more reliable on Android Chrome & iOS Safari
+    voiceRec.continuous = false;
     voiceRec.interimResults = true;
     voiceRec.lang = voiceLang;
 
@@ -1920,39 +1967,35 @@
     };
 
     voiceRec.onresult = (e) => {
-      let fullT = "";
+      let interim = "";
+      let fin = "";
       for (let i = 0; i < e.results.length; i++) {
-        fullT += e.results[i][0].transcript;
+        const res = e.results[i];
+        if (res.isFinal) fin += res[0].transcript + " ";
+        else interim += res[0].transcript;
       }
-      transcript = fullT.trim();
-      if (transcript) {
-        setVoiceUI("listening", "Listening…");
-        clearTimeout(voiceSilenceTimer);
-        voiceSilenceTimer = setTimeout(() => {
-          const toSend = transcript;
-          stopVoiceRec();
-          if (voiceModeActive && toSend) submitVoicePrompt(toSend);
-        }, 1350);
-      }
+      if (fin.trim()) finalTranscript = fin.trim();
+      latestTranscript = (fin + interim).trim();
+      clearTimeout(voiceSilenceTimer);
+      voiceSilenceTimer = setTimeout(finishAndSend, 1100);
     };
 
     voiceRec.onerror = (err) => {
-      if (!voiceModeActive || voicePaused) return;
+      if (!voiceModeActive || voicePaused || submitted) return;
       if (err?.error === "not-allowed" || err?.error === "service-not-allowed") {
         voicePaused = true;
         setVoiceUI("", "Allow microphone access");
+      } else if (latestTranscript) {
+        finishAndSend();
       } else {
-        // Auto-retry briefly on silence/no-speech for seamless hands-free conversation
         setVoiceUI("", "Tap Mic On to speak");
       }
     };
 
     voiceRec.onend = () => {
-      if (!voiceModeActive || voicePaused) return;
-      if (transcript) {
-        const toSend = transcript;
-        transcript = "";
-        submitVoicePrompt(toSend);
+      if (!voiceModeActive || voicePaused || submitted) return;
+      if (finalTranscript || latestTranscript) {
+        finishAndSend();
       } else {
         setVoiceUI("", "Tap Mic On to speak");
       }
@@ -1972,7 +2015,7 @@
       showAuthScreen("", "signup", "Sign up with Google or email to start chatting with Orin!");
       return;
     }
-    setVoiceUI("thinking", "Thinking…");
+    setVoiceUI("thinking", "Thinking…", true);
     inputEl.value = spokenText;
     autoResize();
     send();
@@ -1986,6 +2029,7 @@
     }
     voiceModeActive = true;
     voicePaused = false;
+    voicePendingReplay = null;
     updateVoiceLangUI();
     voiceOverlay.hidden = false;
     startVoiceTurnListening();
@@ -1994,10 +2038,15 @@
   function closeVoiceMode() {
     voiceModeActive = false;
     voicePaused = false;
+    voicePendingReplay = null;
     stopVoiceRec();
     stopAllAudio();
     resetActiveSpeechBtn();
-    if (ctrl) ctrl.abort();
+    if (ctrl) {
+      ctrl.abort();
+      ctrl = null;
+      setBusy(false);
+    }
     voiceOverlay.hidden = true;
   }
 
@@ -2007,12 +2056,28 @@
   voiceToggleBtn.onclick = () => {
     unlockAudio();
     if (!voiceModeActive) return;
-    if (!sharedAudio.paused || ttsReqCtrl || window.speechSynthesis?.speaking) {
+
+    // If autoplay was blocked, tapping replays Orin's reply immediately!
+    if (voicePendingReplay) {
+      const rp = voicePendingReplay;
+      voicePendingReplay = null;
+      speakReplyText(rp.text, rp.onDone, undefined, true);
+      return;
+    }
+
+    // If Orin is thinking or speaking, STOP immediately and listen again!
+    if (ctrl || !sharedAudio.paused || ttsReqCtrl || window.speechSynthesis?.speaking) {
       stopAllAudio();
+      if (ctrl) {
+        ctrl.abort();
+        ctrl = null;
+        setBusy(false);
+      }
       voicePaused = false;
       startVoiceTurnListening();
       return;
     }
+
     voicePaused = !voicePaused;
     if (voicePaused) {
       stopVoiceRec();
@@ -2202,7 +2267,17 @@
       if (!ctrl) send();
     }
   });
-  sendBtn.onclick = () => (ctrl ? ctrl.abort() : send());
+  sendBtn.onclick = () => {
+    if (ctrl) {
+      stopAllAudio();
+      resetActiveSpeechBtn();
+      ctrl.abort();
+      ctrl = null;
+      setBusy(false);
+      return;
+    }
+    send();
+  };
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {

@@ -401,6 +401,7 @@ app.post("/api/chat", async (req, res) => {
   };
 
   const ctrl = new AbortController();
+  req.on("aborted", () => ctrl.abort());
   res.on("close", () => {
     if (!res.writableEnded) ctrl.abort();
   });
